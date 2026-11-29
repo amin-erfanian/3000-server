@@ -264,7 +264,7 @@ router.get('/:productId/variants', async (req, res, next) => {
       });
     }
 
-    const sellerFields = 'title phone code nationalId type logo contactInfo';
+    const sellerFields = Seller.ADMIN_FIELDS;
 
     const [product, variants] = await Promise.all([
       Product.findById(productId)

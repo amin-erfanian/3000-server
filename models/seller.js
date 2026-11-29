@@ -48,12 +48,17 @@ const sellerSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
-    contactInfo: {
-      email: { type: String, default: '' },
-      address: { type: String, default: '' },
-      city: { type: String, default: '' },
-      province: { type: String, default: '' },
-      postalCode: { type: String, default: '' },
+    email: {
+      type: String,
+      default: '',
+      trim: true,
+      lowercase: true,
+    },
+    address: {
+      province: { type: String, default: '', trim: true },
+      city: { type: String, default: '', trim: true },
+      street: { type: String, default: '', trim: true },
+      postalCode: { type: String, default: '', trim: true },
     },
     rating: {
       score: { type: Number, default: 0, min: 0, max: 5 },
@@ -79,5 +84,32 @@ const sellerSchema = new mongoose.Schema(
   },
 );
 
+// Everything a seller has to fill in before they can use the panel
+sellerSchema.methods.isRegistrationComplete = function () {
+  const { province, city, street, postalCode } = this.address ?? {};
+  return Boolean(
+    this.type !== 'unknown' &&
+      this.nationalId &&
+      this.title &&
+      this.email &&
+      province &&
+      city &&
+      street &&
+      postalCode,
+  );
+};
+
+// The logged-in seller's own data, as sent to the seller panel
+sellerSchema.methods.toProfile = function () {
+  const { password, ...profile } = this.toObject();
+  return { ...profile, isRegistrationComplete: this.isRegistrationComplete() };
+};
+
 const Seller = mongoose.model('Seller', sellerSchema);
+
+// Seller fields that anyone may see, e.g. buyers looking at a variant
+Seller.PUBLIC_FIELDS = 'title slug rating logo address.city address.province';
+// Seller fields for admin views
+Seller.ADMIN_FIELDS = 'title phone code nationalId type logo email address';
+
 module.exports = Seller;

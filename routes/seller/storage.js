@@ -3,7 +3,14 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
+const authMiddleware = require('../../middlewares/authorization');
+const roleMiddleware = require('../../middlewares/role');
+
 const router = express.Router();
+
+// Only logged-in sellers may upload
+router.use(authMiddleware);
+router.use(roleMiddleware(['seller']));
 
 const upload = multer({
   storage: multer.memoryStorage(),

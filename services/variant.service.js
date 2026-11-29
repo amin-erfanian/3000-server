@@ -1,6 +1,7 @@
 // services/variant.service.js
 const mongoose = require('mongoose');
 const Variant = require('../models/variant');
+const Seller = require('../models/seller');
 const Product = require('../models/product');
 
 class VariantService {
@@ -18,7 +19,7 @@ class VariantService {
       const [variants, total] = await Promise.all([
         Variant.find(filters)
           .populate('product', 'titleFa titleEn slug images.main')
-          .populate('seller', 'title slug rating')
+          .populate('seller', Seller.PUBLIC_FIELDS)
           .populate('color', 'title titleEn hexCode')
           .populate('warranty', 'titleFa titleEn duration')
           .sort(sortObj)
@@ -46,7 +47,7 @@ class VariantService {
   /**
    * Get variant by ID
    */
-  async getVariantById(id) {
+  async getVariantById(id, sellerFields = Seller.PUBLIC_FIELDS) {
     try {
       if (!mongoose.Types.ObjectId.isValid(id)) {
         throw new Error('شناسه variant نامعتبر است');
@@ -54,7 +55,7 @@ class VariantService {
 
       const variant = await Variant.findById(id)
         .populate('product', 'titleFa titleEn slug images.main category brand')
-        .populate('seller', 'title slug rating contactInfo')
+        .populate('seller', sellerFields)
         .populate('color', 'title titleEn hexCode')
         .populate('warranty', 'titleFa titleEn description duration')
         .lean();
@@ -75,11 +76,11 @@ class VariantService {
   /**
    * Get variant by SKU
    */
-  async getVariantBySku(sku) {
+  async getVariantBySku(sku, sellerFields = Seller.PUBLIC_FIELDS) {
     try {
       const variant = await Variant.findOne({ sku })
         .populate('product', 'titleFa titleEn slug images.main category brand')
-        .populate('seller', 'title slug rating contactInfo')
+        .populate('seller', sellerFields)
         .populate('color', 'title titleEn hexCode')
         .populate('warranty', 'titleFa titleEn description duration')
         .lean();

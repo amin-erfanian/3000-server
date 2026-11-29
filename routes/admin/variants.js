@@ -4,6 +4,7 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const variantService = require('../../services/variant.service');
 const Variant = require('../../models/variant');
+const Seller = require('../../models/seller');
 const adminAuth = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
 
@@ -36,7 +37,7 @@ router.get('/pending', async (req, res) => {
  */
 router.get('/:variantId', async (req, res) => {
   try {
-    const variant = await variantService.getVariantById(req.params.variantId);
+    const variant = await variantService.getVariantById(req.params.variantId, Seller.ADMIN_FIELDS);
 
     if (!variant) {
       return res.status(404).json({

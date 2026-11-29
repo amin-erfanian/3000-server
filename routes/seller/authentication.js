@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const CustomError = require('../../classes/custom-error');
 const logger = require('../../classes/custom-logger');
-const { setAuthCookie } = require('../../utilities/auth');
+const { setAuthCookie, clearAuthCookie } = require('../../utilities/auth');
 const { requirePhone, normalizePhone, issueOtp, verifyOtp } = require('../../helpers/otp');
 
 const PANEL = 'seller';
@@ -49,7 +49,17 @@ router.post('/verify-otp', async (req, res) => {
     expiresIn: '7d',
   });
   setAuthCookie(res, token);
-  res.status(isNew ? 201 : 200).json({ isNew, panel: PANEL, profile: account.profile ?? {} });
+  res.status(isNew ? 201 : 200).json({ isNew, panel: PANEL, profile: account.toProfile() });
+});
+
+/**
+ * @route   POST /seller/auth/logout
+ * @desc    Clear the auth cookie. Works without a valid session, so an expired one can still log out.
+ * @access  Public
+ */
+router.post('/logout', (req, res) => {
+  clearAuthCookie(res);
+  res.status(200).json({ message: 'از حساب خود خارج شدید.' });
 });
 
 /**

@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const Product = require('../models/product');
 const Variant = require('../models/variant');
+const Seller = require('../models/seller');
 const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
 
@@ -170,7 +171,7 @@ class ProductService {
       filters.product = productId;
 
       const variants = await Variant.find(filters)
-        .populate('seller', 'storeName email phone')
+        .populate('seller', Seller.PUBLIC_FIELDS)
         .populate('product', 'titleFa titleEn images referencePrice')
         .populate('color')
         .populate('warranty')

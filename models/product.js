@@ -51,6 +51,18 @@ const productSchema = new mongoose.Schema(
       default: '',
       index: true,
     },
+    // مدل کالا, e.g. "Galaxy S24 Ultra". Required for new products (checked in the seller routes)
+    model: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    // مبدا کالا. Labels live in the frontends: domestic = داخلی, imported = وارداتی.
+    // No default, so products created before this field stay unset.
+    origin: {
+      type: String,
+      enum: ['domestic', 'imported'],
+    },
     attributes: {
       type: [
         {
@@ -67,6 +79,16 @@ const productSchema = new mongoose.Schema(
       height: { type: Number, default: 0 },
     },
     weight: {
+      type: Number,
+      default: 0,
+    },
+    // In the product's own original packaging (not the shipping box). Same units: cm and grams.
+    packagedDimensions: {
+      length: { type: Number, default: 0 },
+      width: { type: Number, default: 0 },
+      height: { type: Number, default: 0 },
+    },
+    packagedWeight: {
       type: Number,
       default: 0,
     },
@@ -242,4 +264,9 @@ productSchema.virtual('reviews', {
   foreignField: 'product',
 });
 
-module.exports = mongoose.models.Product || mongoose.model('Product', productSchema);
+const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
+
+Product.ORIGINS = ['domestic', 'imported'];
+Product.MAX_MODEL_LENGTH = 100;
+
+module.exports = Product;

@@ -11,6 +11,17 @@ const normalizePersian = require('../../utilities/normalize-persian');
 const sellerProductService = require('../../services/sellerProduct.service');
 const mongoose = require('mongoose');
 const generateProductCode = require('../../utilities/generate-product-code');
+const { validateProductBody } = require('../../utilities/validate-product');
+const CustomError = require('../../classes/custom-error');
+
+// Same slug rule for create and edit; the timestamp keeps it unique
+const slugFromTitle = (titleFa) =>
+  titleFa
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^؀-ۿa-z0-9\-]/g, '') +
+  '-' +
+  Date.now();
 
 router.use(authMiddleware);
 router.use(roleMiddleware(['seller']));
@@ -233,8 +244,12 @@ router.post('/create', async (req, res, next) => {
       category,
       brand,
       pid,
+      model,
+      origin,
       dimensions,
       weight,
+      packagedDimensions,
+      packagedWeight,
       referencePrice = 0,
       commission = 0,
       images,
@@ -245,40 +260,8 @@ router.post('/create', async (req, res, next) => {
       attributes,
     } = req.body;
 
-    // Validate required fields separately
-    if (!titleFa) {
-      return res.status(400).json({
-        success: false,
-        message: 'عنوان فارسی الزامی است',
-      });
-    }
-
-    if (!category) {
-      return res.status(400).json({
-        success: false,
-        message: 'دسته‌بندی الزامی است',
-      });
-    }
-
-    if (commission === undefined || commission === null) {
-      return res.status(400).json({
-        success: false,
-        message: 'درصد کمیسیون الزامی است',
-      });
-    }
-
-    // Generate slug from titleFa
-    const slug =
-      titleFa
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .replace(/[^\u0600-\u06FFa-z0-9\-]/g, '') +
-      '-' +
-      Date.now();
-
-    // Extract IDs if objects were sent
-    const categoryId = typeof category === 'object' ? category._id : category;
-    const brandId = brand ? (typeof brand === 'object' ? brand._id : brand) : undefined;
+    // 400 listing every missing required field, or 400 for an invalid value
+    const { categoryId, brandId, model: cleanedModel } = validateProductBody(req.body);
 
     const code = await generateProductCode();
 
@@ -286,16 +269,20 @@ router.post('/create', async (req, res, next) => {
     const productData = {
       titleFa,
       titleEn: titleEn || '',
-      slug,
+      slug: slugFromTitle(titleFa),
       description: description || '',
       category: categoryId,
       brand: brandId,
-      pid: pid || '',
-      dimensions: dimensions || { length: 0, width: 0, height: 0 },
-      weight: weight || 0,
+      pid,
+      model: cleanedModel,
+      origin,
+      dimensions,
+      weight,
+      packagedDimensions,
+      packagedWeight,
       referencePrice,
       commission,
-      images: images || { main: '', gallery: [] },
+      images: { main: images.main, gallery: images.gallery || [] },
       videos: videos || [],
       minBasketQuantity: minBasketQuantity || 1,
       marketStatus: marketStatus || 'marketable',
@@ -376,8 +363,12 @@ router.put('/:productId', async (req, res, next) => {
       category,
       brand,
       pid,
+      model,
+      origin,
       dimensions,
       weight,
+      packagedDimensions,
+      packagedWeight,
       referencePrice,
       commission,
       images,
@@ -388,25 +379,16 @@ router.put('/:productId', async (req, res, next) => {
       attributes,
     } = req.body;
 
-    // Validate required fields if provided
-    if (titleFa !== undefined && !titleFa) {
-      return res.status(400).json({
-        success: false,
-        message: 'عنوان فارسی نمی‌تواند خالی باشد',
-      });
-    }
+    // The edit page sends the whole form, so the same fields as create are required.
+    // 400 listing every missing required field, or 400 for an invalid value.
+    const { categoryId, brandId, model: cleanedModel } = validateProductBody(req.body);
 
-    if (category !== undefined && !category) {
-      return res.status(400).json({
-        success: false,
-        message: 'دسته‌بندی نمی‌تواند خالی باشد',
-      });
-    }
-
-    if (referencePrice !== undefined && (referencePrice === null || referencePrice === '')) {
-      return res.status(400).json({
-        success: false,
-        message: 'قیمت مرجع نمی‌تواند خالی باشد',
+    // Only an admin sets the reference price; a seller asks for a change through
+    // POST /:productId/reference-price-request, so editing the product can't change it
+    if (referencePrice !== undefined) {
+      throw new CustomError(400, 'REFERENCE_PRICE_NOT_EDITABLE', {
+        fa: 'قیمت مرجع با ویرایش کالا تغییر نمی‌کند. برای تغییر آن درخواست تغییر قیمت مرجع ثبت کنید.',
+        en: 'The reference price cannot be changed by editing the product. Submit a reference price request instead.',
       });
     }
 
@@ -417,24 +399,19 @@ router.put('/:productId', async (req, res, next) => {
       });
     }
 
-    const updatedSlug =
-      titleFa
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .replace(/[^\u0600-\u06FFa-z0-9\-]/g, '') +
-      '-' +
-      Date.now();
-
     const updateData = {
       titleFa,
       titleEn,
       description,
-      category: category._id,
-      brand: brand._id,
+      category: categoryId,
+      brand: brandId,
       pid,
+      model: cleanedModel,
+      origin,
       dimensions,
       weight,
-      referencePrice,
+      packagedDimensions,
+      packagedWeight,
       commission,
       images,
       videos,
@@ -444,7 +421,7 @@ router.put('/:productId', async (req, res, next) => {
       ...(typeof isFake === 'boolean' && { 'properties.isFake': isFake }),
       attributes,
       status: 'pending',
-      slug: updatedSlug,
+      slug: slugFromTitle(titleFa),
     };
 
     // Update product using service

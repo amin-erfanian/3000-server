@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Variant = require('../models/variant');
 const Seller = require('../models/seller');
 const Product = require('../models/product');
+const { generateVariantCode } = require('../utilities/generate-variant-code');
 
 class VariantService {
   /**
@@ -225,6 +226,7 @@ class VariantService {
       const variant = await Variant.create({
         product: productId,
         seller: sellerId,
+        code: await generateVariantCode(productId),
         price: priceNum,
         originalPrice,
         stock: stockNum,
@@ -280,7 +282,7 @@ class VariantService {
       }
 
       // Fields that cannot be updated
-      const protectedFields = ['_id', 'product', 'seller', 'createdAt', 'variantId'];
+      const protectedFields = ['_id', 'product', 'seller', 'createdAt', 'variantId', 'code'];
       protectedFields.forEach((field) => delete updateData[field]);
 
       // Validate numeric fields if provided

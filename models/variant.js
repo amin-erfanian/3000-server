@@ -34,6 +34,14 @@ const variantSchema = new mongoose.Schema(
       default: '',
     },
 
+    // شناسه تنوع: "stv-" + number, set once on create and never changed.
+    // Counts up per product (see utilities/generate-variant-code.js); not unique across products.
+    code: {
+      type: String,
+      default: '',
+      index: true,
+    },
+
     // Pricing
     price: {
       type: Number,

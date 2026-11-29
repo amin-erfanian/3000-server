@@ -9,6 +9,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const Variant = require('../models/variant');
+const { generateVariantCode } = require('../utilities/generate-variant-code');
 const Product = require('../models/product');
 const Seller = require('../models/seller');
 const Color = require('../models/color');
@@ -1156,6 +1157,7 @@ async function seedVariants() {
         await Variant.create({
           product: product._id,
           seller: seller._id,
+          code: await generateVariantCode(product._id),
           color: color?._id || null,
           warranty: warranty?._id || null,
           sku,

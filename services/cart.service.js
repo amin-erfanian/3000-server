@@ -387,6 +387,7 @@ class CartService {
             paidAt,
           },
           status: 'paid',
+          statusHistory: [{ status: 'paid', at: paidAt, by: 'buyer' }],
         });
       }
       orders = await Order.insertMany(docs);

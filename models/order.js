@@ -64,7 +64,8 @@ const orderSchema = new mongoose.Schema(
     payment: {
       // No gateway yet: every checkout is recorded as a successful simulated payment
       method: { type: String, enum: ['simulated'], default: 'simulated' },
-      status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending' },
+      // refunded: the seller cancelled after payment
+      status: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
       reference: { type: String, default: '' },
       paidAt: { type: Date },
     },
@@ -75,6 +76,22 @@ const orderSchema = new mongoose.Schema(
       default: 'pending-payment',
       index: true,
     },
+    statusHistory: {
+      type: [
+        {
+          status: { type: String, required: true },
+          at: { type: Date, default: Date.now },
+          by: { type: String, enum: ['buyer', 'seller', 'system'], required: true },
+        },
+      ],
+      default: [],
+    },
+
+    // When the seller first saw the order in the panel; null = new (counted on the header bell)
+    seenBySellerAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     versionKey: false,
@@ -84,9 +101,18 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ seller: 1, createdAt: -1 });
+orderSchema.index({ seller: 1, seenBySellerAt: 1 });
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 
 Order.STATUSES = ['pending-payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled'];
+
+// Status changes a seller may make: paid → processing → shipped → delivered,
+// and cancel before the parcel is shipped
+Order.SELLER_TRANSITIONS = {
+  paid: ['processing', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+};
 
 module.exports = Order;

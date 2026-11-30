@@ -152,11 +152,9 @@ router.get('/:id/reviews', async (req, res, next) => {
  */
 router.get('/:id/variants', async (req, res, next) => {
   try {
-    const filters = {
-      status: 'active',
-    };
-
-    const result = await productService.getProductVariants(req.params.id, filters);
+    // Variants have no status of their own (removed in 1e2e9bf); whether they can be bought
+    // depends on the product's status and the variant's stock
+    const result = await productService.getProductVariants(req.params.id, {});
     res.json(result);
   } catch (error) {
     next(error);

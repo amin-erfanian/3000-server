@@ -12,9 +12,8 @@ router.get('/', async (req, res, next) => {
   try {
     const { page = 1, limit = 20, product, seller, color, minPrice, maxPrice, inStock } = req.query;
 
-    const filters = {
-      status: 'approved',
-    };
+    // Variants have no status field any more, so filtering on one would match nothing
+    const filters = {};
 
     if (product) {
       filters.product = product;

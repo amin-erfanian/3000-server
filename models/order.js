@@ -1,0 +1,92 @@
+const mongoose = require('mongoose');
+
+// One order per seller. A checkout with items from several sellers creates several
+// orders that share the same `checkoutId`.
+// Item fields are copied at purchase time so later edits to the product or variant don't change the order.
+const orderItemSchema = new mongoose.Schema(
+  {
+    variant: { type: mongoose.Schema.Types.ObjectId, ref: 'Variant', required: true },
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    variantCode: { type: String, default: '' },
+    titleFa: { type: String, default: '' },
+    titleEn: { type: String, default: '' },
+    slug: { type: String, default: '' },
+    image: { type: String, default: '' },
+    color: {
+      title: { type: String, default: '' },
+      hexCode: { type: String, default: '' },
+    },
+    warranty: { type: String, default: '' },
+    unitPrice: { type: Number, required: true, min: 0 },
+    // Price before the seller's discount, equal to unitPrice when there is none
+    unitOriginalPrice: { type: Number, required: true, min: 0 },
+    quantity: { type: Number, required: true, min: 1 },
+    totalPrice: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    code: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+    },
+    checkoutId: {
+      type: String,
+      required: true,
+      index: true,
+    },
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    seller: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Seller',
+      required: true,
+      index: true,
+    },
+    items: {
+      type: [orderItemSchema],
+      validate: (items) => items.length > 0,
+    },
+    itemsCount: { type: Number, required: true, min: 1 },
+    // Sum of original prices; subtotal - discount = totalPrice
+    subtotal: { type: Number, required: true, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
+    totalPrice: { type: Number, required: true, min: 0 },
+
+    payment: {
+      // No gateway yet: every checkout is recorded as a successful simulated payment
+      method: { type: String, enum: ['simulated'], default: 'simulated' },
+      status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending' },
+      reference: { type: String, default: '' },
+      paidAt: { type: Date },
+    },
+
+    status: {
+      type: String,
+      enum: ['pending-payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled'],
+      default: 'pending-payment',
+      index: true,
+    },
+  },
+  {
+    versionKey: false,
+    timestamps: true,
+  },
+);
+
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ seller: 1, createdAt: -1 });
+
+const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
+
+Order.STATUSES = ['pending-payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled'];
+
+module.exports = Order;

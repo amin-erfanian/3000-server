@@ -70,6 +70,12 @@ const variantSchema = new mongoose.Schema(
       required: true,
       min: 1,
     },
+    // Bumped on every basket lock change for this variant (see services/cart.service.js),
+    // so concurrent buyers can't lock more than `stock` between them
+    lockVersion: {
+      type: Number,
+      default: 0,
+    },
 
     // Shipping
     leadTime: {

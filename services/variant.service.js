@@ -282,7 +282,7 @@ class VariantService {
       }
 
       // Fields that cannot be updated
-      const protectedFields = ['_id', 'product', 'seller', 'createdAt', 'variantId', 'code'];
+      const protectedFields = ['_id', 'product', 'seller', 'createdAt', 'variantId', 'code', 'lockVersion'];
       protectedFields.forEach((field) => delete updateData[field]);
 
       // Validate numeric fields if provided

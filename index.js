@@ -49,6 +49,8 @@ const categoryRoutes = require('./routes/categories');
 const buyerProductRoutes = require('./routes/buyer/products');
 const buyerVariantRoutes = require('./routes/buyer/variants');
 const processRuleRoutes = require('./routes/process-rule');
+const buyerCartRoutes = require('./routes/buyer/cart');
+const buyerOrderRoutes = require('./routes/buyer/orders');
 
 app.use('/brands', brandRoutes);
 app.use('/colors', colorRoutes);
@@ -58,17 +60,21 @@ app.use('/categories', categoryRoutes);
 app.use('/process-rules', processRuleRoutes);
 app.use('/products', buyerProductRoutes);
 app.use('/variants', buyerVariantRoutes);
+app.use('/cart', buyerCartRoutes);
+app.use('/orders', buyerOrderRoutes);
 
 // Seller routes
 const sellerProductRoutes = require('./routes/seller/products');
 const sellerVariantRoutes = require('./routes/seller/variants');
 const sellerProfileRoutes = require('./routes/seller/profile');
 const sellerStorageRoutes = require('./routes/seller/storage');
+const sellerOrderRoutes = require('./routes/seller/orders');
 
 app.use('/seller/products', sellerProductRoutes);
 app.use('/seller/variants', sellerVariantRoutes);
 app.use('/seller/profile', sellerProfileRoutes);
 app.use('/seller/storage', sellerStorageRoutes);
+app.use('/seller/orders', sellerOrderRoutes);
 
 // Admin routes
 const adminProductRoutes = require('./routes/admin/products');

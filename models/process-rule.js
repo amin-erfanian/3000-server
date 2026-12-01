@@ -8,6 +8,7 @@ const processRuleSchema = new mongoose.Schema(
     heightTo: { type: Number, required: true },
     lengthFrom: { type: Number, required: true },
     lengthTo: { type: Number, required: true },
+    // In rials
     price: { type: Number, required: true },
     isActive: { type: Boolean, default: true },
   },

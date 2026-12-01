@@ -42,7 +42,7 @@ const variantSchema = new mongoose.Schema(
       index: true,
     },
 
-    // Pricing
+    // Pricing, in rials like every amount in the app
     price: {
       type: Number,
       required: true,

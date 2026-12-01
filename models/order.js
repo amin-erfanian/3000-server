@@ -17,6 +17,7 @@ const orderItemSchema = new mongoose.Schema(
       hexCode: { type: String, default: '' },
     },
     warranty: { type: String, default: '' },
+    // Price of one item (not a currency unit); all amounts are in rials
     unitPrice: { type: Number, required: true, min: 0 },
     // Price before the seller's discount, equal to unitPrice when there is none
     unitOriginalPrice: { type: Number, required: true, min: 0 },

@@ -93,7 +93,7 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
 
-    // Pricing
+    // Pricing. All amounts in the app are rials (no currency field); this includes offeredPrice below
     referencePrice: {
       type: Number,
       min: 0,

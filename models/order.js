@@ -63,10 +63,11 @@ const orderSchema = new mongoose.Schema(
     totalPrice: { type: Number, required: true, min: 0 },
 
     payment: {
-      // No gateway yet: every checkout is recorded as a successful simulated payment
-      method: { type: String, enum: ['simulated'], default: 'simulated' },
+      // sep: paid through the Saman gateway; simulated: orders placed before the gateway existed
+      method: { type: String, enum: ['sep', 'simulated'], default: 'sep' },
       // refunded: the seller cancelled after payment
       status: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
+      // SEP's trace number (شماره پیگیری)
       reference: { type: String, default: '' },
       paidAt: { type: Date },
     },

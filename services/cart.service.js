@@ -1,10 +1,9 @@
 // services/cart.service.js
 // The basket lives on the server: each CartItem row both lists a variant in the user's basket
-// and locks that many units for CartItem.LOCK_MINUTES. Stock is only decremented at checkout.
-const crypto = require('crypto');
+// and locks that many units for CartItem.LOCK_MINUTES. Stock is only decremented once a payment
+// for the basket is confirmed (see PaymentService).
 const mongoose = require('mongoose');
 const CartItem = require('../models/cart-item');
-const Order = require('../models/order');
 const Variant = require('../models/variant');
 const Seller = require('../models/seller');
 const CustomError = require('../classes/custom-error');
@@ -289,10 +288,13 @@ class CartService {
   }
 
   /**
-   * Pay for the basket. There is no payment gateway yet, so payment always succeeds:
-   * stock is decremented, one paid order is created per seller and the locks are released.
+   * Check the basket can be paid for and build the orders it would become, one per seller.
+   * Nothing is changed: stock is taken and the orders created only once the payment is confirmed
+   * (see PaymentService).
+   * @returns {{ rows, orders, totalPrice }} rows: the basket rows; orders: order documents
+   *   without code, payment or status
    */
-  async checkout(userId) {
+  async prepareCheckout(userId) {
     const now = new Date();
     const rows = await CartItem.find({ user: userId })
       .populate({ path: 'variant', populate: VARIANT_POPULATE })
@@ -314,30 +316,6 @@ class CartService {
         en: 'An item in your basket is no longer available.',
       });
 
-    // Take the stock. The lock should guarantee it's there, but a seller may have lowered stock meanwhile.
-    const taken = [];
-    const rollback = () =>
-      Promise.all(
-        taken.map((row) => Variant.updateOne({ _id: row.variant._id }, { $inc: { stock: row.quantity } })),
-      );
-
-    for (const row of rows) {
-      const result = await Variant.updateOne(
-        { _id: row.variant._id, stock: { $gte: row.quantity } },
-        { $inc: { stock: -row.quantity } },
-      );
-      if (!result.modifiedCount) {
-        await rollback();
-        throw new CustomError(409, 'NOT_ENOUGH_STOCK', {
-          fa: `موجودی «${row.variant.product.titleFa}» کافی نیست. لطفا تعداد آن را تغییر دهید.`,
-          en: 'Not enough stock for an item in your basket.',
-        });
-      }
-      taken.push(row);
-    }
-
-    const checkoutId = crypto.randomUUID();
-    const paidAt = new Date();
     const bySeller = new Map();
     rows.forEach((row) => {
       const sellerId = String(row.variant.seller?._id || row.variant.seller);
@@ -345,73 +323,52 @@ class CartService {
       bySeller.get(sellerId).push(row);
     });
 
-    let orders;
-    try {
-      const docs = [];
-      for (const [sellerId, sellerRows] of bySeller) {
-        const items = sellerRows.map(({ variant, quantity }) => {
-          const { unitPrice, unitOriginalPrice } = getUnitPrices(variant);
-          return {
-            variant: variant._id,
-            product: variant.product._id,
-            variantCode: variant.code || '',
-            titleFa: variant.product.titleFa || '',
-            titleEn: variant.product.titleEn || '',
-            slug: variant.product.slug || '',
-            image: variant.product.images?.main || '',
-            color: { title: variant.color?.title || '', hexCode: variant.color?.hexCode || '' },
-            warranty: variant.warranty?.titleFa || variant.warranty?.titleEn || '',
-            unitPrice,
-            unitOriginalPrice,
-            quantity,
-            totalPrice: unitPrice * quantity,
-          };
-        });
-        const subtotal = items.reduce((sum, item) => sum + item.unitOriginalPrice * item.quantity, 0);
-        const totalPrice = items.reduce((sum, item) => sum + item.totalPrice, 0);
+    const orders = [];
+    for (const [sellerId, sellerRows] of bySeller) {
+      const items = sellerRows.map(({ variant, quantity }) => {
+        const { unitPrice, unitOriginalPrice } = getUnitPrices(variant);
+        return {
+          variant: variant._id,
+          product: variant.product._id,
+          variantCode: variant.code || '',
+          titleFa: variant.product.titleFa || '',
+          titleEn: variant.product.titleEn || '',
+          slug: variant.product.slug || '',
+          image: variant.product.images?.main || '',
+          color: { title: variant.color?.title || '', hexCode: variant.color?.hexCode || '' },
+          warranty: variant.warranty?.titleFa || variant.warranty?.titleEn || '',
+          unitPrice,
+          unitOriginalPrice,
+          quantity,
+          totalPrice: unitPrice * quantity,
+        };
+      });
+      const subtotal = items.reduce((sum, item) => sum + item.unitOriginalPrice * item.quantity, 0);
+      const totalPrice = items.reduce((sum, item) => sum + item.totalPrice, 0);
 
-        docs.push({
-          code: await generateOrderCode(),
-          checkoutId,
-          user: userId,
-          seller: sellerId,
-          items,
-          itemsCount: items.reduce((sum, item) => sum + item.quantity, 0),
-          subtotal,
-          discount: subtotal - totalPrice,
-          totalPrice,
-          payment: {
-            method: 'simulated',
-            status: 'paid',
-            reference: `SIM-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
-            paidAt,
-          },
-          status: 'paid',
-          statusHistory: [{ status: 'paid', at: paidAt, by: 'buyer' }],
-        });
-      }
-      orders = await Order.insertMany(docs);
-    } catch (error) {
-      await rollback();
-      await Order.deleteMany({ checkoutId });
-      throw error;
+      orders.push({
+        user: userId,
+        seller: sellerId,
+        items,
+        itemsCount: items.reduce((sum, item) => sum + item.quantity, 0),
+        subtotal,
+        discount: subtotal - totalPrice,
+        totalPrice,
+      });
     }
 
-    await CartItem.deleteMany({ _id: { $in: rows.map((row) => row._id) } });
-
-    return {
-      checkoutId,
-      orders: await Order.find({ checkoutId }).populate('seller', Seller.PUBLIC_FIELDS).lean(),
-      totalPrice: orders.reduce((sum, order) => sum + order.totalPrice, 0),
-    };
+    return { rows, orders, totalPrice: orders.reduce((sum, order) => sum + order.totalPrice, 0) };
   }
-}
 
-// 10-digit order number, e.g. "3000123456"
-async function generateOrderCode() {
-  for (;;) {
-    const code = `3${crypto.randomInt(100000000, 1000000000)}`;
-    if (!(await Order.exists({ code }))) return code;
+  /**
+   * Keep the basket's locks for at least `minutes` more, while the buyer is at the payment gateway.
+   * This only lengthens locks that are already held, so no stock is claimed and lockVersion stays.
+   */
+  async holdLocks(rowIds, minutes) {
+    await CartItem.updateMany(
+      { _id: { $in: rowIds } },
+      { $max: { expiresAt: new Date(Date.now() + minutes * 60 * 1000) } },
+    );
   }
 }
 

@@ -51,6 +51,7 @@ const buyerVariantRoutes = require('./routes/buyer/variants');
 const processRuleRoutes = require('./routes/process-rule');
 const buyerCartRoutes = require('./routes/buyer/cart');
 const buyerOrderRoutes = require('./routes/buyer/orders');
+const paymentRoutes = require('./routes/payment');
 
 app.use('/brands', brandRoutes);
 app.use('/colors', colorRoutes);
@@ -62,6 +63,7 @@ app.use('/products', buyerProductRoutes);
 app.use('/variants', buyerVariantRoutes);
 app.use('/cart', buyerCartRoutes);
 app.use('/orders', buyerOrderRoutes);
+app.use('/payment', paymentRoutes);
 
 // Seller routes
 const sellerProductRoutes = require('./routes/seller/products');

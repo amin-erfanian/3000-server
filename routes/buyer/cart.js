@@ -3,6 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const cartService = require('../../services/cart.service');
+const paymentService = require('../../services/payment.service');
 const authMiddleware = require('../../middlewares/authorization');
 const role = require('../../middlewares/role');
 
@@ -57,11 +58,12 @@ router.post('/renew', async (req, res) => {
 
 /**
  * @route   POST /cart/checkout
- * @desc    Pay for the basket (simulated: always succeeds), creating one order per seller
+ * @desc    Start paying for the basket. Answers { url, token }: the browser posts `Token` to `url`
+ *          to open the Saman gateway. The orders are created when the payment is confirmed (/payment/callback).
  * @access  User
  */
 router.post('/checkout', async (req, res) => {
-  res.status(201).json(await cartService.checkout(req.user._id));
+  res.status(201).json(await paymentService.start(req.user._id));
 });
 
 /**

@@ -227,8 +227,8 @@ class PaymentService {
           code: await generateOrderCode(),
           checkoutId: payment.checkoutId,
           payment: { method: 'sep', status: 'paid', reference, paidAt },
-          status: 'paid',
-          statusHistory: [{ status: 'paid', at: paidAt, by: 'buyer' }],
+          status: 'registered',
+          statusHistory: [{ status: 'registered', at: paidAt, by: 'buyer' }],
         });
       }
       await Order.insertMany(docs);

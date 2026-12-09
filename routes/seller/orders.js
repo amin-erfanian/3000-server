@@ -4,7 +4,6 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const Order = require('../../models/order');
-const Variant = require('../../models/variant');
 const CustomError = require('../../classes/custom-error');
 const authMiddleware = require('../../middlewares/authorization');
 const role = require('../../middlewares/role');
@@ -108,8 +107,8 @@ router.get('/:code', async (req, res) => {
 
 /**
  * @route   PATCH /seller/orders/:code/status
- * @desc    Move an order along: paid → processing → shipped → delivered, or cancel it before shipping.
- *          Cancelling puts the items back in stock and marks the payment refunded. body: { status }
+ * @desc    Mark a registered order as ready to collect; every later status is set by an admin.
+ *          body: { status: 'ready-to-collect' }
  * @access  Seller
  */
 router.patch('/:code/status', async (req, res) => {
@@ -122,15 +121,14 @@ router.patch('/:code/status', async (req, res) => {
       en: `Can't change an order from ${order.status} to ${target}.`,
     });
 
-  const isCancel = target === 'cancelled';
   const updated = await Order.findOneAndUpdate(
-    // Only from the status we checked, so two clicks can't cancel (and restock) twice
+    // Only from the status we checked, so a concurrent change isn't overwritten
     { _id: order._id, status: order.status },
     {
-      $set: { status: target, ...(isCancel && { 'payment.status': 'refunded' }) },
+      $set: { status: target },
       $push: { statusHistory: { status: target, at: new Date(), by: 'seller' } },
     },
-    { new: true },
+    { new: true, runValidators: true },
   )
     .populate('user', BUYER_FIELDS)
     .lean();
@@ -140,12 +138,6 @@ router.patch('/:code/status', async (req, res) => {
       fa: 'وضعیت این سفارش همزمان تغییر کرده است. صفحه را دوباره بارگذاری کنید.',
       en: 'The order was changed meanwhile. Reload and try again.',
     });
-
-  if (isCancel) {
-    await Promise.all(
-      order.items.map((item) => Variant.updateOne({ _id: item.variant }, { $inc: { stock: item.quantity } })),
-    );
-  }
 
   res.json({ status: 'ok', data: toSellerOrder(updated) });
 });

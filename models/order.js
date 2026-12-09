@@ -1,5 +1,10 @@
 const mongoose = require('mongoose');
 
+// An order is created once the payment succeeds, then moves through these in order:
+// registered (ثبت شده) → ready-to-collect (آماده برای جمع آوری, set by the seller) →
+// collected (جمع آوری شده و آماده ارسال) → shipped (ارسال شده) → delivered (تحویل شده)
+const STATUSES = ['registered', 'ready-to-collect', 'collected', 'shipped', 'delivered'];
+
 // One order per seller. A checkout with items from several sellers creates several
 // orders that share the same `checkoutId`.
 // Item fields are copied at purchase time so later edits to the product or variant don't change the order.
@@ -65,7 +70,6 @@ const orderSchema = new mongoose.Schema(
     payment: {
       // sep: paid through the Saman gateway; simulated: orders placed before the gateway existed
       method: { type: String, enum: ['sep', 'simulated'], default: 'sep' },
-      // refunded: the seller cancelled after payment
       status: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
       // SEP's trace number (شماره پیگیری)
       reference: { type: String, default: '' },
@@ -74,16 +78,17 @@ const orderSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ['pending-payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled'],
-      default: 'pending-payment',
+      enum: STATUSES,
+      default: 'registered',
       index: true,
     },
     statusHistory: {
       type: [
         {
+          // No enum: older entries keep the statuses used before the current flow
           status: { type: String, required: true },
           at: { type: Date, default: Date.now },
-          by: { type: String, enum: ['buyer', 'seller', 'system'], required: true },
+          by: { type: String, enum: ['buyer', 'seller', 'admin', 'system'], required: true },
         },
       ],
       default: [],
@@ -107,13 +112,17 @@ orderSchema.index({ seller: 1, seenBySellerAt: 1 });
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 
-Order.STATUSES = ['pending-payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled'];
+Order.STATUSES = STATUSES;
 
-// Status changes a seller may make: paid → processing → shipped → delivered,
-// and cancel before the parcel is shipped
+// The seller only marks a registered order as ready; the parent organization collects it
 Order.SELLER_TRANSITIONS = {
-  paid: ['processing', 'cancelled'],
-  processing: ['shipped', 'cancelled'],
+  registered: ['ready-to-collect'],
+};
+
+// Every later step is recorded in the admin panel
+Order.ADMIN_TRANSITIONS = {
+  'ready-to-collect': ['collected'],
+  collected: ['shipped'],
   shipped: ['delivered'],
 };
 

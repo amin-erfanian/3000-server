@@ -11,7 +11,7 @@ const normalizePersian = require('../../utilities/normalize-persian');
 const sellerProductService = require('../../services/sellerProduct.service');
 const mongoose = require('mongoose');
 const generateProductCode = require('../../utilities/generate-product-code');
-const { validateProductBody } = require('../../utilities/validate-product');
+const { validateProductBody, assertListableCategory } = require('../../utilities/validate-product');
 const CustomError = require('../../classes/custom-error');
 
 // Same slug rule for create and edit; the timestamp keeps it unique
@@ -262,6 +262,7 @@ router.post('/create', async (req, res, next) => {
 
     // 400 listing every missing required field, or 400 for an invalid value
     const { categoryId, brandId, model: cleanedModel } = validateProductBody(req.body);
+    await assertListableCategory(categoryId);
 
     const code = await generateProductCode();
 
@@ -382,6 +383,8 @@ router.put('/:productId', async (req, res, next) => {
     // The edit page sends the whole form, so the same fields as create are required.
     // 400 listing every missing required field, or 400 for an invalid value.
     const { categoryId, brandId, model: cleanedModel } = validateProductBody(req.body);
+    const currentProduct = await Product.findById(productId).select('category').lean();
+    await assertListableCategory(categoryId, currentProduct?.category);
 
     // Only an admin sets the reference price; a seller asks for a change through
     // POST /:productId/reference-price-request, so editing the product can't change it

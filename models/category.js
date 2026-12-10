@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 
+const TYPES = ['parent', 'final', 'display', 'collection'];
+
 const categorySchema = new mongoose.Schema(
   {
     titleFa: {
@@ -20,6 +22,18 @@ const categorySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Category',
       default: null,
+    },
+    // parent: groups children; final: products are listed here;
+    // display: menu shortcut to another category; collection: products picked by a rule, not listed here
+    type: {
+      type: String,
+      enum: TYPES,
+      default: 'final',
+    },
+    // Position among siblings, ascending
+    order: {
+      type: Number,
+      default: 0,
     },
     image: {
       type: String,
@@ -69,8 +83,8 @@ const categorySchema = new mongoose.Schema(
   },
 );
 
-// Index for faster parent lookups
-categorySchema.index({ parent: 1 });
+// Index for faster parent lookups, in display order
+categorySchema.index({ parent: 1, order: 1 });
 
 // Virtual for children
 categorySchema.virtual('children', {
@@ -97,4 +111,7 @@ categorySchema.methods.getBreadcrumb = async function () {
 };
 
 const Category = mongoose.model('Category', categorySchema);
+
+Category.TYPES = TYPES;
+
 module.exports = Category;

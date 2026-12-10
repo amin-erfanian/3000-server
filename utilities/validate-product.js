@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const CustomError = require('../classes/custom-error');
 const Product = require('../models/product');
+const Category = require('../models/category');
 const normalizePersian = require('./normalize-persian');
 
 // Fields a seller must send when creating or editing a product (full form, both times)
@@ -90,4 +91,20 @@ const validateProductBody = (body = {}) => {
   return { categoryId, brandId, model };
 };
 
-module.exports = { validateProductBody, REQUIRED_FIELDS };
+/**
+ * Products are listed only in final categories.
+ * On edit, pass the product's current category: keeping it is always allowed,
+ * so a product whose category later became a parent can still be edited.
+ */
+const assertListableCategory = async (categoryId, currentCategoryId = null) => {
+  if (currentCategoryId && String(currentCategoryId) === String(categoryId)) return;
+
+  const category = await Category.findById(categoryId).select('type').lean();
+  if (!category) throw invalid('دسته‌بندی یافت نشد.', 'Category not found.');
+  // Categories saved before `type` existed have none; they count as final
+  if ((category.type ?? 'final') !== 'final') {
+    throw invalid('کالا فقط در دسته‌بندی نهایی ثبت می‌شود.', 'Products can only be listed in a final category.');
+  }
+};
+
+module.exports = { validateProductBody, assertListableCategory, REQUIRED_FIELDS };

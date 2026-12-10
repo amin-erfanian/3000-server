@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
 const Category = require('../../models/category');
+const Product = require('../../models/product');
 const CustomError = require('../../classes/custom-error');
 
 const authMiddleware = require('../../middlewares/authorization');
@@ -23,10 +24,70 @@ const validatePublicIds = (publicIds) => {
   }
 };
 
+const validateTypeAndOrder = (type, order) => {
+  if (type !== undefined && !Category.TYPES.includes(type)) {
+    throw new CustomError(400, 'VALIDATION_ERROR', {
+      fa: `نوع دسته‌بندی باید یکی از ${Category.TYPES.join('، ')} باشد.`,
+      en: `Category type must be one of ${Category.TYPES.join(', ')}.`,
+    });
+  }
+  if (order !== undefined && !Number.isInteger(order)) {
+    throw new CustomError(400, 'VALIDATION_ERROR', {
+      fa: 'ترتیب نمایش باید عدد صحیح باشد.',
+      en: 'Order must be an integer.',
+    });
+  }
+};
+
+// Categories saved before `type` existed have none; they count as final
+const typeOf = (category) => category.type ?? 'final';
+
+const displayCannotHaveChildren = (category) =>
+  new CustomError(400, 'INVALID_PARENT', {
+    fa: `دسته‌بندی «${category.titleFa}» نمایشی است و نمی‌تواند زیرمجموعه داشته باشد.`,
+    en: `Category "${category.slug}" is a display category and cannot have children.`,
+  });
+
+const finalHasProducts = (category, count) =>
+  new CustomError(400, 'PARENT_HAS_PRODUCTS', {
+    fa: `دسته‌بندی «${category.titleFa}» ${count} کالا دارد؛ ابتدا کالاها را به دسته‌بندی دیگری منتقل کنید.`,
+    en: `Category "${category.slug}" has ${count} products; move them to another category first.`,
+  });
+
+// A category with children is a parent: a final category becomes one when it gets its
+// first child (markAsParent). That is refused while products are listed in it, since they
+// would be left in a parent, and a display category can't have children at all.
+const assertCanHaveChildren = async (parentCategory) => {
+  const type = typeOf(parentCategory);
+  if (type === 'display') throw displayCannotHaveChildren(parentCategory);
+  if (type === 'final') {
+    const productsCount = await Product.countDocuments({ category: parentCategory._id });
+    if (productsCount > 0) throw finalHasProducts(parentCategory, productsCount);
+  }
+};
+
+// Run after the child is saved. Parents and collections keep their type.
+const markAsParent = (parentIds) =>
+  Category.updateMany(
+    { _id: { $in: parentIds }, type: { $nin: ['parent', 'collection'] } },
+    { type: 'parent' },
+  );
+
 // POST create new category
 router.post('/', async (req, res) => {
-  const { titleFa, titleEn, slug, parent, image, returnReasonAlert, isActive, commission, publicIds } =
-    req.body;
+  const {
+    titleFa,
+    titleEn,
+    slug,
+    parent,
+    type,
+    order,
+    image,
+    returnReasonAlert,
+    isActive,
+    commission,
+    publicIds,
+  } = req.body;
 
   if (!titleFa || !slug) {
     throw new CustomError(400, 'VALIDATION_ERROR', {
@@ -36,6 +97,7 @@ router.post('/', async (req, res) => {
   }
 
   if (publicIds !== undefined) validatePublicIds(publicIds);
+  validateTypeAndOrder(type, order);
 
   // Check if slug already exists
   const existingCategory = await Category.findOne({ slug });
@@ -55,6 +117,7 @@ router.post('/', async (req, res) => {
         en: 'Parent category not found.',
       });
     }
+    await assertCanHaveChildren(parentCategory);
   }
 
   const category = new Category({
@@ -62,6 +125,8 @@ router.post('/', async (req, res) => {
     titleEn: titleEn || '',
     slug,
     parent: parent || null,
+    ...(type !== undefined && { type }),
+    ...(order !== undefined && { order }),
     image: image || '',
     returnReasonAlert: returnReasonAlert || '',
     isActive: isActive !== undefined ? isActive : true,
@@ -70,6 +135,7 @@ router.post('/', async (req, res) => {
   });
 
   await category.save();
+  if (parent) await markAsParent([parent]);
 
   const populatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')
@@ -85,7 +151,7 @@ const BATCH_MAX_ROWS = 2000;
 const BATCH_MAX_REPORTED_ERRORS = 15;
 
 // POST batch create categories (all or nothing)
-// Body: { categories: [{ row, titleFa, titleEn, slug, parent, commission, publicIds }] }
+// Body: { categories: [{ row, titleFa, titleEn, slug, parent, type, order, commission, publicIds }] }
 // - `parent` is the parent's slug: an existing category or another row of the batch; empty for a root.
 // - Rows whose slug already exists are skipped, never updated; they can still be used as parents.
 router.post('/batch', async (req, res) => {
@@ -121,6 +187,8 @@ router.post('/batch', async (req, res) => {
     titleEn: String(item?.titleEn ?? '').trim(),
     slug: String(item?.slug ?? '').trim(),
     parent: String(item?.parent ?? '').trim(),
+    type: String(item?.type ?? '').trim(),
+    order: item?.order,
     commission: item?.commission,
     publicIds: item?.publicIds,
   }));
@@ -128,9 +196,10 @@ router.post('/batch', async (req, res) => {
   const slugs = items.map((item) => item.slug).filter(Boolean);
   const parentSlugs = items.map((item) => item.parent).filter(Boolean);
   const existing = await Category.find({ slug: { $in: [...new Set([...slugs, ...parentSlugs])] } })
-    .select('_id slug')
+    .select('_id slug titleFa type')
     .lean();
   const existingIdBySlug = new Map(existing.map((category) => [category.slug, category._id]));
+  const existingBySlug = new Map(existing.map((category) => [category.slug, category]));
 
   // Validate the new rows and give each one its id up front, so children can point at it
   const newItems = [];
@@ -160,6 +229,21 @@ router.post('/batch', async (req, res) => {
     }
     if (!item.titleFa) {
       addError(item, index, 'عنوان فارسی الزامی است.', 'Persian title is required.');
+    }
+
+    const type = item.type || 'final';
+    if (!Category.TYPES.includes(type)) {
+      addError(
+        item,
+        index,
+        `نوع «${item.type}» نامعتبر است؛ یکی از ${Category.TYPES.join('، ')} مجاز است.`,
+        `Type "${item.type}" is invalid; allowed: ${Category.TYPES.join(', ')}.`,
+      );
+    }
+
+    const order = item.order === undefined || item.order === null || item.order === '' ? 0 : Number(item.order);
+    if (!Number.isInteger(order)) {
+      addError(item, index, 'ترتیب نمایش باید عدد صحیح باشد.', 'Order must be an integer.');
     }
 
     const commission =
@@ -194,6 +278,8 @@ router.post('/batch', async (req, res) => {
         titleEn: item.titleEn,
         slug: item.slug,
         parent: null,
+        type,
+        order: Number.isInteger(order) ? order : 0,
         commission: Number.isFinite(commission) ? commission : 0,
         publicIds: publicIdsValid
           ? publicIds.map((publicId) => ({
@@ -207,7 +293,16 @@ router.post('/batch', async (req, res) => {
     newItemBySlug.set(item.slug, newItem);
   });
 
-  // Resolve parents: an existing category, or another new row
+  // Resolve parents: an existing category, or another new row.
+  // Same rule as a single create (assertCanHaveChildren): a final parent becomes a parent,
+  // a display parent is refused.
+  // Existing final parents still need their products checked: id -> first row under it
+  const existingFinalParents = new Map();
+  const displayParentError = (newItem, parent) => {
+    const error = displayCannotHaveChildren(parent);
+    addError(newItem.source, newItem.index, error.message.fa, error.message.en);
+  };
+
   for (const newItem of newItems) {
     const parentSlug = newItem.source.parent;
     if (!parentSlug) continue;
@@ -215,9 +310,18 @@ router.post('/batch', async (req, res) => {
     if (parentSlug === newItem.doc.slug) {
       addError(newItem.source, newItem.index, 'دسته‌بندی نمی‌تواند والد خودش باشد.', 'A category cannot be its own parent.');
     } else if (newItemBySlug.has(parentSlug)) {
-      newItem.doc.parent = newItemBySlug.get(parentSlug).doc._id;
+      const parentDoc = newItemBySlug.get(parentSlug).doc;
+      newItem.doc.parent = parentDoc._id;
+      // A new row has no products yet, so it can simply become a parent
+      if (parentDoc.type === 'display') displayParentError(newItem, parentDoc);
+      else if (parentDoc.type === 'final') parentDoc.type = 'parent';
     } else if (existingIdBySlug.has(parentSlug)) {
-      newItem.doc.parent = existingIdBySlug.get(parentSlug);
+      const parent = existingBySlug.get(parentSlug);
+      newItem.doc.parent = parent._id;
+      if (typeOf(parent) === 'display') displayParentError(newItem, parent);
+      else if (typeOf(parent) === 'final' && !existingFinalParents.has(String(parent._id))) {
+        existingFinalParents.set(String(parent._id), { parent, newItem });
+      }
     } else {
       addError(
         newItem.source,
@@ -241,6 +345,19 @@ router.post('/batch', async (req, res) => {
       }
       seen.add(id);
       current = newItemById.get(String(current.doc.parent));
+    }
+  }
+
+  // An existing final category with products can't become a parent
+  if (existingFinalParents.size > 0) {
+    const productCounts = await Product.aggregate([
+      { $match: { category: { $in: [...existingFinalParents.values()].map(({ parent }) => parent._id) } } },
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+    ]);
+    for (const { _id, count } of productCounts) {
+      const { parent, newItem } = existingFinalParents.get(String(_id));
+      const error = finalHasProducts(parent, count);
+      addError(newItem.source, newItem.index, error.message.fa, error.message.en);
     }
   }
 
@@ -273,6 +390,10 @@ router.post('/batch', async (req, res) => {
     throw err;
   }
 
+  if (existingFinalParents.size > 0) {
+    await markAsParent([...existingFinalParents.values()].map(({ parent }) => parent._id));
+  }
+
   res.status(201).json({ count: documents.length, skipped });
 });
 
@@ -283,6 +404,8 @@ router.put('/:id', async (req, res) => {
     titleEn,
     slug,
     parent,
+    type,
+    order,
     image,
     returnReasonAlert,
     isActive,
@@ -292,6 +415,7 @@ router.put('/:id', async (req, res) => {
   } = req.body;
 
   if (publicIds !== undefined) validatePublicIds(publicIds);
+  validateTypeAndOrder(type, order);
 
   const category = await Category.findById(req.params.id);
 
@@ -322,13 +446,34 @@ router.put('/:id', async (req, res) => {
   }
 
   // Validate parent exists if provided
-  if (parent && parent !== category.parent?.toString()) {
+  const parentChanged = !!parent && parent !== category.parent?.toString();
+  if (parentChanged) {
     const parentCategory = await Category.findById(parent);
     if (!parentCategory) {
       throw new CustomError(404, 'PARENT_NOT_FOUND', {
         fa: 'دسته‌بندی والد یافت نشد.',
         en: 'Parent category not found.',
       });
+    }
+    await assertCanHaveChildren(parentCategory);
+  }
+
+  // A type change must still fit the category's children and products
+  if (type !== undefined && type !== typeOf(category)) {
+    if (['final', 'display'].includes(type) && (await Category.exists({ parent: category._id }))) {
+      throw new CustomError(400, 'HAS_CHILDREN', {
+        fa: 'این دسته‌بندی زیرمجموعه دارد و نمی‌تواند نهایی یا نمایشی باشد.',
+        en: 'This category has children, so it cannot be final or display.',
+      });
+    }
+    if (typeOf(category) === 'final') {
+      const productsCount = await Product.countDocuments({ category: category._id });
+      if (productsCount > 0) {
+        throw new CustomError(400, 'HAS_PRODUCTS', {
+          fa: `این دسته‌بندی ${productsCount} کالا دارد و کالا فقط در دسته‌بندی نهایی ثبت می‌شود؛ ابتدا کالاها را منتقل کنید.`,
+          en: `This category has ${productsCount} products, which can only be in a final category; move them first.`,
+        });
+      }
     }
   }
 
@@ -337,6 +482,8 @@ router.put('/:id', async (req, res) => {
   if (titleEn !== undefined) category.titleEn = titleEn;
   if (slug !== undefined) category.slug = slug;
   if (parent !== undefined) category.parent = parent || null;
+  if (type !== undefined) category.type = type;
+  if (order !== undefined) category.order = order;
   if (image !== undefined) category.image = image;
   if (returnReasonAlert !== undefined) category.returnReasonAlert = returnReasonAlert;
   if (isActive !== undefined) category.isActive = isActive;
@@ -345,6 +492,7 @@ router.put('/:id', async (req, res) => {
   if (publicIds !== undefined) category.publicIds = publicIds;
 
   await category.save();
+  if (parentChanged) await markAsParent([parent]);
 
   const updatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')

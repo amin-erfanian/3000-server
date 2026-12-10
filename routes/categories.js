@@ -30,7 +30,7 @@ router.get('/', async (req, res) => {
     Category.find(filter)
       .populate('parent', 'titleFa titleEn slug')
       .populate('attributes')
-      .sort({ createdAt: -1 })
+      .sort({ order: 1, createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit)),
     Category.countDocuments(filter),
@@ -49,7 +49,10 @@ router.get('/', async (req, res) => {
 
 // GET all categories (flat; client assembles the tree)
 router.get('/tree', async (req, res) => {
-  const categories = await Category.find({ isActive: true }).populate('attributes').lean();
+  const categories = await Category.find({ isActive: true })
+    .sort({ order: 1, createdAt: 1 })
+    .populate('attributes')
+    .lean();
   res.json(categories);
 });
 

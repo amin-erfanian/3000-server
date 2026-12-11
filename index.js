@@ -87,6 +87,7 @@ const adminProcessRuleRoutes = require('./routes/admin/process-rule');
 const adminWarrantyRoutes = require('./routes/admin/warranties');
 const adminStorageRoutes = require('./routes/admin/storage');
 const adminOrderRoutes = require('./routes/admin/orders');
+const adminBrandRoutes = require('./routes/admin/brands');
 
 app.use('/admin/products', adminProductRoutes);
 app.use('/admin/variants', adminVariantRoutes);
@@ -96,6 +97,7 @@ app.use('/admin/process-rules', adminProcessRuleRoutes);
 app.use('/admin/warranties', adminWarrantyRoutes);
 app.use('/admin/storage', adminStorageRoutes);
 app.use('/admin/orders', adminOrderRoutes);
+app.use('/admin/brands', adminBrandRoutes);
 
 app.use(errorHandlerMiddleware);
 

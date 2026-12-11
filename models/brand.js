@@ -73,6 +73,44 @@ const brandSchema = new mongoose.Schema(
       enum: ['draft', 'pending', 'approved', 'rejected'],
       default: 'pending',
     },
+
+    // Seller requests to list an approved brand under another (final) category.
+    // The category joins `categories` only after an admin approves the request.
+    categoryRequests: [
+      new mongoose.Schema(
+        {
+          category: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Category',
+            required: true,
+          },
+          // Every seller who asked for this category while the request was pending
+          sellers: [
+            {
+              type: mongoose.Schema.Types.ObjectId,
+              ref: 'Seller',
+            },
+          ],
+          status: {
+            type: String,
+            enum: ['pending', 'approved', 'rejected'],
+            default: 'pending',
+          },
+          rejectionReason: {
+            type: String,
+            default: '',
+          },
+          reviewedAt: {
+            type: Date,
+          },
+          reviewedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Admin',
+          },
+        },
+        { timestamps: true },
+      ),
+    ],
   },
   {
     versionKey: false,
@@ -81,6 +119,7 @@ const brandSchema = new mongoose.Schema(
 );
 
 brandSchema.index({ categories: 1, isActive: 1 });
+brandSchema.index({ 'categoryRequests.status': 1 });
 
 const Brand = mongoose.model('Brand', brandSchema);
 module.exports = Brand;

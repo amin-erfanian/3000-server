@@ -80,12 +80,13 @@ router.get('/', async (req, res) => {
     Brand.countDocuments(filters),
   ]);
 
+  // Lean documents skip schema defaults, so brands saved before categoryRequests existed lack it
   const items = brands.map((brand) => ({
     ...brand,
     categoryRequests:
       type === 'create'
         ? []
-        : brand.categoryRequests
+        : (brand.categoryRequests ?? [])
             .filter((request) => !status || request.status === status)
             // Pending requests first, then newest
             .sort((a, b) => (b.status === 'pending') - (a.status === 'pending') || b.createdAt - a.createdAt),

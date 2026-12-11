@@ -214,21 +214,22 @@ router.get('/my', authMiddleware, roleMiddleware(['seller']), async (req, res) =
   const brandInfo = ({ _id, titleFa, titleEn, slug, logo }) => ({ brandId: _id, titleFa, titleEn, slug, logo });
   const rows = [];
 
+  // Lean documents skip schema defaults, so brands saved before a field existed lack its array
   brands.forEach((brand) => {
-    if (brand.sellers.some((id) => id.equals(sellerId))) {
+    if ((brand.sellers ?? []).some((id) => id.equals(sellerId))) {
       rows.push({
         _id: brand._id,
         ...brandInfo(brand),
         type: 'create',
-        categories: brand.categories.map((category) => category.titleFa),
+        categories: (brand.categories ?? []).map((category) => category?.titleFa).filter(Boolean),
         status: brand.status,
         rejectionReason: brand.status === 'rejected' ? brand.rejectionReason?.message || '' : '',
         requestedAt: brand.createdAt,
       });
     }
 
-    brand.categoryRequests
-      .filter((request) => request.sellers.some((id) => id.equals(sellerId)))
+    (brand.categoryRequests ?? [])
+      .filter((request) => (request.sellers ?? []).some((id) => id.equals(sellerId)))
       .forEach((request) => {
         rows.push({
           _id: request._id,

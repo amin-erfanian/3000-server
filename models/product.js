@@ -127,9 +127,13 @@ const productSchema = new mongoose.Schema(
       default: [],
     },
 
+    // Each entry is an image object built by services/image/processProductImage.js:
+    // { id, sm, md, lg, original, width, height, alt, needsReview, order }
+    // or, for images uploaded before the WebP pipeline, a plain path string
+    // (seeds/migrate-product-images-webp.js converts those).
     images: {
-      main: { type: String, default: '' },
-      gallery: [{ type: String }],
+      main: { type: mongoose.Schema.Types.Mixed, default: '' },
+      gallery: { type: [mongoose.Schema.Types.Mixed], default: [] },
     },
     videos: {
       type: [

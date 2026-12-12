@@ -7,6 +7,7 @@ const CartItem = require('../models/cart-item');
 const Variant = require('../models/variant');
 const Seller = require('../models/seller');
 const CustomError = require('../classes/custom-error');
+const { productImageUrl } = require('./image/productImages');
 
 const VARIANT_POPULATE = [
   {
@@ -334,7 +335,8 @@ class CartService {
           titleFa: variant.product.titleFa || '',
           titleEn: variant.product.titleEn || '',
           slug: variant.product.slug || '',
-          image: variant.product.images?.main || '',
+          // Orders keep a plain URL: the small variant is what order lists show
+          image: productImageUrl(variant.product.images?.main, 'sm'),
           color: { title: variant.color?.title || '', hexCode: variant.color?.hexCode || '' },
           warranty: variant.warranty?.titleFa || variant.warranty?.titleEn || '',
           unitPrice,

@@ -13,6 +13,8 @@ const mongoose = require('mongoose');
 const generateProductCode = require('../../utilities/generate-product-code');
 const { validateProductBody, assertListableCategory } = require('../../utilities/validate-product');
 const CustomError = require('../../classes/custom-error');
+const files = require('../../services/image/productImageFiles');
+const { resolveImagesForSave, removedImages, deleteImages } = require('../../services/image/productImages');
 
 // Same slug rule for create and edit; the timestamp keeps it unique
 const slugFromTitle = (titleFa) =>
@@ -264,10 +266,18 @@ router.post('/create', async (req, res, next) => {
     const { categoryId, brandId, model: cleanedModel } = validateProductBody(req.body);
     await assertListableCategory(categoryId);
 
+    // Images are uploaded before the product exists (POST /seller/products/images), under a draft
+    // id the upload returned; the product is created with that id so the images stay in its folder
+    const productId = files.isValidProductId(req.body.productId)
+      ? req.body.productId
+      : new mongoose.Types.ObjectId().toString();
+    const productImages = await resolveImagesForSave(productId, images, { title: titleFa, uploadedBy: sellerId });
+
     const code = await generateProductCode();
 
     // Prepare product data
     const productData = {
+      _id: productId,
       titleFa,
       titleEn: titleEn || '',
       slug: slugFromTitle(titleFa),
@@ -283,7 +293,7 @@ router.post('/create', async (req, res, next) => {
       packagedWeight,
       referencePrice,
       commission,
-      images: { main: images.main, gallery: images.gallery || [] },
+      images: productImages,
       videos: videos || [],
       minBasketQuantity: minBasketQuantity || 1,
       marketStatus: marketStatus || 'marketable',
@@ -402,6 +412,14 @@ router.put('/:productId', async (req, res, next) => {
       });
     }
 
+    // Rebuilt from the stored image manifests; only alt and order come from the request
+    const current = await Product.findById(productId).select('images').lean();
+    const productImages = await resolveImagesForSave(productId, images, {
+      current: current?.images,
+      title: titleFa,
+      uploadedBy: sellerId,
+    });
+
     const updateData = {
       titleFa,
       titleEn,
@@ -416,7 +434,7 @@ router.put('/:productId', async (req, res, next) => {
       packagedDimensions,
       packagedWeight,
       commission,
-      images,
+      images: productImages,
       videos,
       minBasketQuantity,
       marketStatus,
@@ -433,6 +451,9 @@ router.put('/:productId', async (req, res, next) => {
     if (!result.success) {
       return res.status(400).json(result);
     }
+
+    // Images the seller removed: delete their variants and originals now that the product no longer uses them
+    await deleteImages(productId, removedImages(current?.images, productImages));
 
     res.status(200).json({
       success: true,

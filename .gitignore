@@ -29,3 +29,5 @@ logs/*.log*
 /uploads
 /uploads*
 /uploads/*
+# Untouched product image uploads (never served)
+/storage

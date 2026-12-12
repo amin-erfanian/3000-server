@@ -66,12 +66,15 @@ app.use('/orders', buyerOrderRoutes);
 app.use('/payment', paymentRoutes);
 
 // Seller routes
+const sellerProductImageRoutes = require('./routes/seller/product-images');
 const sellerProductRoutes = require('./routes/seller/products');
 const sellerVariantRoutes = require('./routes/seller/variants');
 const sellerProfileRoutes = require('./routes/seller/profile');
 const sellerStorageRoutes = require('./routes/seller/storage');
 const sellerOrderRoutes = require('./routes/seller/orders');
 
+// Before /seller/products so `images` isn't read as a product id
+app.use('/seller/products/images', sellerProductImageRoutes);
 app.use('/seller/products', sellerProductRoutes);
 app.use('/seller/variants', sellerVariantRoutes);
 app.use('/seller/profile', sellerProfileRoutes);

@@ -10,6 +10,7 @@ const Variant = require('../../models/variant');
 const SellerProduct = require('../../models/seller-product');
 const Review = require('../../models/review');
 const User = require('../../models/user');
+const { deleteProductImageDirs } = require('../../services/image/productImageFiles');
 
 router.use(authMiddleware);
 router.use(roleMiddleware(['admin']));
@@ -26,6 +27,7 @@ router.get('/', async (req, res, next) => {
       phone,
       status,
       keyword,
+      needsReview,
     } = req.query;
 
     const pageNum = parseInt(page, 10) || 1;
@@ -45,6 +47,12 @@ router.get('/', async (req, res, next) => {
 
       filters.status = { $in: statuses };
     }
+
+    // Products with at least one image flagged as possibly blurry on upload
+    const needsReviewFilter =
+      String(needsReview) === 'true'
+        ? [{ $or: [{ 'images.main.needsReview': true }, { 'images.gallery.needsReview': true }] }]
+        : [];
 
     const search = typeof keyword === 'string' ? keyword.trim() : '';
     if (search) {
@@ -71,6 +79,8 @@ router.get('/', async (req, res, next) => {
 
       filters.createdBy = { $in: sellerIds };
     }
+
+    if (needsReviewFilter.length) filters.$and = needsReviewFilter;
 
     const sort = { [sort_column]: sort_order === 'asc' ? 1 : -1 };
     const skip = (pageNum - 1) * limitNum;
@@ -338,6 +348,8 @@ router.delete('/:productId', async (req, res, next) => {
       SellerProduct.deleteMany({ product: productId }),
       Review.deleteMany({ product: productId }),
       User.updateMany({ favorites: productId }, { $pull: { favorites: productId } }),
+      // Every WebP variant, original and manifest of the product's images
+      deleteProductImageDirs(productId),
     ]);
 
     res.json({

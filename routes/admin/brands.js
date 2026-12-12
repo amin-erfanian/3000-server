@@ -1,6 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Brand = require('../../models/brand');
+const Category = require('../../models/category');
+const Product = require('../../models/product');
 const CustomError = require('../../classes/custom-error');
 const brandSlug = require('../../utilities/brand-slug');
 
@@ -114,8 +117,30 @@ router.get('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const { titleFa, titleEn, categories, logo, isActive, status } = req.body;
 
-  const brand = await Brand.findById(req.params.id);
+  const brand = mongoose.Types.ObjectId.isValid(req.params.id) ? await Brand.findById(req.params.id) : null;
   if (!brand) throw notFound();
+
+  if (titleFa !== undefined && (typeof titleFa !== 'string' || !titleFa.trim())) {
+    throw new CustomError(400, 'BAD_REQUEST', {
+      fa: 'عنوان فارسی الزامی است.',
+      en: 'Farsi title is required.',
+    });
+  }
+
+  if (categories !== undefined) {
+    const ids = Array.isArray(categories) ? [...new Set(categories.map(String))] : null;
+    const finalCount =
+      ids && ids.every((id) => mongoose.Types.ObjectId.isValid(id))
+        ? await Category.countDocuments({ _id: { $in: ids }, type: 'final' })
+        : -1;
+    if (finalCount !== ids?.length) {
+      throw new CustomError(400, 'BAD_REQUEST', {
+        fa: 'برند فقط به دسته‌بندی نهایی اضافه می‌شود.',
+        en: 'A brand can only be added to final categories.',
+      });
+    }
+    req.body.categories = ids;
+  }
 
   if (titleEn && titleEn !== brand.titleEn) {
     const existing = await Brand.findOne({
@@ -132,14 +157,35 @@ router.put('/:id', async (req, res) => {
     brand.titleEn = titleEn;
   }
 
-  if (titleFa !== undefined) brand.titleFa = titleFa;
-  if (categories !== undefined) brand.categories = categories;
+  if (titleFa !== undefined) brand.titleFa = titleFa.trim();
+  if (categories !== undefined) brand.categories = req.body.categories;
   if (logo !== undefined) brand.logo = logo;
   if (isActive !== undefined) brand.isActive = isActive;
   if (status !== undefined) brand.status = status;
 
   await brand.save();
   res.json(brand);
+});
+
+/**
+ * @route   DELETE /admin/brands/:id
+ * @desc    Delete a brand that no product uses
+ * @access  Private (Admin)
+ */
+router.delete('/:id', async (req, res) => {
+  const brand = mongoose.Types.ObjectId.isValid(req.params.id) ? await Brand.findById(req.params.id) : null;
+  if (!brand) throw notFound();
+
+  const usedBy = await Product.countDocuments({ brand: brand._id });
+  if (usedBy) {
+    throw new CustomError(409, 'BRAND_IN_USE', {
+      fa: `این برند در ${usedBy.toLocaleString('fa-IR')} کالا استفاده شده و قابل حذف نیست.`,
+      en: `This brand is used by ${usedBy} product(s) and cannot be deleted.`,
+    });
+  }
+
+  await brand.deleteOne();
+  res.json({ status: 'ok', data: { _id: brand._id } });
 });
 
 /**

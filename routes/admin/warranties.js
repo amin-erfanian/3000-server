@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Warranty = require('../../models/warranty');
+const Variant = require('../../models/variant');
 const CustomError = require('../../classes/custom-error');
 
 const authMiddleware = require('../../middlewares/authorization');
@@ -56,7 +58,7 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const { name, nameEn, description, duration, images } = req.body;
 
-  if (!name) {
+  if (!name?.trim()) {
     throw new CustomError(400, 'BAD_REQUEST', {
       fa: 'عنوان فارسی الزامی است.',
       en: 'Farsi title is required.',
@@ -79,6 +81,90 @@ router.post('/', async (req, res) => {
   });
 
   res.status(201).json({ status: 'ok', data: warranty });
+});
+
+const findWarranty = async (warrantyId) => {
+  const warranty = mongoose.Types.ObjectId.isValid(warrantyId) ? await Warranty.findById(warrantyId) : null;
+  if (!warranty) {
+    throw new CustomError(404, 'NOT_FOUND', {
+      fa: 'گارانتی یافت نشد.',
+      en: 'Warranty not found.',
+    });
+  }
+  return warranty;
+};
+
+const DURATION_UNITS = Warranty.schema.path('duration.unit').enumValues;
+
+/**
+ * @route   PUT /api/admin/warranties/:id
+ * @desc    Edit a warranty. Only the fields sent are changed; the status is kept.
+ * @body    { name?, nameEn?, description?, duration?: { value, unit }, images?: { front, back } }
+ * @access  Private (Admin)
+ */
+router.put('/:id', async (req, res) => {
+  const { name, nameEn, description, duration, images } = req.body;
+  const warranty = await findWarranty(req.params.id);
+
+  if (name !== undefined) {
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new CustomError(400, 'BAD_REQUEST', {
+        fa: 'عنوان فارسی الزامی است.',
+        en: 'Farsi title is required.',
+      });
+    }
+    warranty.name = name.trim();
+  }
+  if (nameEn !== undefined) warranty.nameEn = String(nameEn || '').trim();
+  if (description !== undefined) warranty.description = String(description || '');
+
+  if (duration !== undefined) {
+    const value = parseInt(duration?.value, 10);
+    if (!Number.isFinite(value) || value < 0) {
+      throw new CustomError(400, 'BAD_REQUEST', {
+        fa: 'مدت اعتبار نامعتبر است.',
+        en: 'Duration is invalid.',
+      });
+    }
+    const unit = duration?.unit || warranty.duration?.unit || 'month';
+    if (!DURATION_UNITS.includes(unit)) {
+      throw new CustomError(400, 'BAD_REQUEST', {
+        fa: 'واحد مدت اعتبار نامعتبر است.',
+        en: 'Duration unit is invalid.',
+      });
+    }
+    warranty.duration = { value, unit };
+  }
+
+  if (images !== undefined) {
+    warranty.images = {
+      front: images?.front ?? warranty.images?.front ?? '',
+      back: images?.back ?? warranty.images?.back ?? '',
+    };
+  }
+
+  await warranty.save();
+  res.json({ status: 'ok', data: warranty });
+});
+
+/**
+ * @route   DELETE /api/admin/warranties/:id
+ * @desc    Delete a warranty that no variant uses
+ * @access  Private (Admin)
+ */
+router.delete('/:id', async (req, res) => {
+  const warranty = await findWarranty(req.params.id);
+
+  const usedBy = await Variant.countDocuments({ warranty: warranty._id });
+  if (usedBy) {
+    throw new CustomError(409, 'WARRANTY_IN_USE', {
+      fa: `این گارانتی در ${usedBy.toLocaleString('fa-IR')} تنوع کالا استفاده شده و قابل حذف نیست.`,
+      en: `This warranty is used by ${usedBy} variant(s) and cannot be deleted.`,
+    });
+  }
+
+  await warranty.deleteOne();
+  res.json({ status: 'ok', data: { _id: warranty._id } });
 });
 
 const updatePendingStatus = async (warrantyId, status) => {

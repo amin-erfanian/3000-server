@@ -11,6 +11,8 @@ const SellerProduct = require('../../models/seller-product');
 const Review = require('../../models/review');
 const User = require('../../models/user');
 const { deleteProductImageDirs } = require('../../services/image/productImageFiles');
+const { describeProductImages } = require('../../services/image/productImageDetails');
+const logger = require('../../classes/custom-logger');
 
 router.use(authMiddleware);
 router.use(roleMiddleware(['admin']));
@@ -252,6 +254,15 @@ router.patch('/:productId/reference-price-requests/watched', async (req, res, ne
 router.get('/:id', async (req, res, next) => {
   try {
     const result = await productService.getProductById(req.params.id);
+    if (result.success && result.data) {
+      // File details of each image (format, dimensions, sizes); the product loads without them on failure
+      try {
+        result.data.imageDetails = await describeProductImages(result.data._id, result.data.images);
+      } catch (error) {
+        logger.error(`[product-image] details failed for product=${result.data._id}: ${error.message}`);
+        result.data.imageDetails = [];
+      }
+    }
     res.json(result);
   } catch (error) {
     next(error);
@@ -459,7 +470,8 @@ router.post('/:productId/approve', async (req, res) => {
  * @desc    Reject a product
  * @access  Private (Admin)
  * @body    { rejectionReasons: { property: string, message: string }[] }
- *          property is a dot path to the rejected field, e.g. titleFa or attributes.model
+ *          property is a dot path to the rejected field, e.g. titleFa or attributes.model;
+ *          `images` rejects the images as a whole, `images.<image id>` one image
  */
 router.post('/:productId/reject', async (req, res) => {
   try {

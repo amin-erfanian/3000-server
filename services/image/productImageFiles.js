@@ -135,6 +135,8 @@ module.exports = {
   manifestPath,
   writeFileAtomic,
   readManifest,
+  publicUrlToDisk,
+  originalToDisk,
   removeFiles,
   deleteProductImageFiles,
   deleteProductImageDirs,

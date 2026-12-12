@@ -139,7 +139,19 @@ const processProductImage = ({ buffer, productId, title = '', uploadedBy = null,
 
       await writeFile(
         files.manifestPath(pid, id),
-        JSON.stringify({ ...image, uploadedBy: uploadedBy ? String(uploadedBy) : null, createdAt: new Date() }),
+        JSON.stringify({
+          ...image,
+          uploadedBy: uploadedBy ? String(uploadedBy) : null,
+          createdAt: new Date(),
+          // The uploaded file as received (shown to admins; not copied to the product)
+          source: {
+            format: info.format,
+            width: info.width,
+            height: info.height,
+            bytes: buffer.length,
+            sharpness: info.sharpness,
+          },
+        }),
       );
 
       const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;

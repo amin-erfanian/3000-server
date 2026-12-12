@@ -5,6 +5,8 @@ const Variant = require('../models/variant');
 const Seller = require('../models/seller');
 const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
+const { flattenImages } = require('./image/productImageFiles');
+const { IMAGE_REJECTION_PREFIX, imageRejectionKey } = require('./image/productImages');
 
 const isEmptyAttributeValue = (value) =>
   value === undefined ||
@@ -500,6 +502,17 @@ class ProductService {
       const properties = normalizedReasons.map(({ property }) => property);
       if (new Set(properties).size !== properties.length) {
         throw new Error('هر ویژگی فقط یک بار می‌تواند رد شود');
+      }
+
+      // A single rejected image must be one of the product's current images
+      const imageProperties = properties.filter((property) => property.startsWith(IMAGE_REJECTION_PREFIX));
+      if (imageProperties.length) {
+        const current = await Product.findById(productId).select('images').lean();
+        if (!current) throw new Error('محصول یافت نشد');
+        const imageKeys = new Set(flattenImages(current.images).map(imageRejectionKey));
+        if (imageProperties.some((property) => !imageKeys.has(property))) {
+          throw new Error('تصویر رد شده در تصاویر کالا نیست (نامعتبر)');
+        }
       }
 
       const now = new Date();

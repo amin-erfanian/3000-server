@@ -3,12 +3,12 @@ const router = express.Router();
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
-const storageRoutes = require('../seller/storage');
+const uploadRoutes = require('../storage-upload');
 
 router.use(authMiddleware);
 router.use(roleMiddleware(['admin']));
 
-// Reuse the shared upload handler (POST /upload) behind admin auth
-router.use(storageRoutes);
+// Shared upload handler (POST /upload) behind admin auth
+router.use(uploadRoutes);
 
 module.exports = router;

@@ -91,6 +91,7 @@ const adminWarrantyRoutes = require('./routes/admin/warranties');
 const adminStorageRoutes = require('./routes/admin/storage');
 const adminOrderRoutes = require('./routes/admin/orders');
 const adminBrandRoutes = require('./routes/admin/brands');
+const adminInfoBankRoutes = require('./routes/admin/info-banks');
 
 app.use('/admin/products', adminProductRoutes);
 app.use('/admin/variants', adminVariantRoutes);
@@ -101,6 +102,7 @@ app.use('/admin/warranties', adminWarrantyRoutes);
 app.use('/admin/storage', adminStorageRoutes);
 app.use('/admin/orders', adminOrderRoutes);
 app.use('/admin/brands', adminBrandRoutes);
+app.use('/admin/info-banks', adminInfoBankRoutes);
 
 app.use(errorHandlerMiddleware);
 

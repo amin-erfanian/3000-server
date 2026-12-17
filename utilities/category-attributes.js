@@ -4,8 +4,12 @@ const mongoose = require('mongoose');
 const Attribute = require('../models/attribute');
 const CustomError = require('../classes/custom-error');
 
-// Populate option for the attribute definitions behind a category's links
-const ATTRIBUTES_POPULATE = { path: 'attributes.attribute' };
+// Populate option for the attribute definitions behind a category's links, with the
+// بانک اطلاعات an attribute takes its options from
+const ATTRIBUTES_POPULATE = {
+  path: 'attributes.attribute',
+  populate: { path: 'bank', select: 'key title' },
+};
 
 const plain = (doc) => (doc && typeof doc.toObject === 'function' ? doc.toObject() : doc);
 

@@ -3,6 +3,7 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const Attribute = require('../../models/attribute');
 const Category = require('../../models/category');
+const InfoBank = require('../../models/info-bank');
 const CustomError = require('../../classes/custom-error');
 const {
   ATTRIBUTES_POPULATE,
@@ -10,6 +11,7 @@ const {
   normalizeCategoryAttributes,
   assertFinalCategory,
 } = require('../../utilities/category-attributes');
+const { bankOptions } = require('../../utilities/info-banks');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
@@ -40,6 +42,29 @@ const optionsError = (label) =>
     `Attribute "${label}" is a select type and needs at least one option.`,
   );
 
+// The bank a select / multiselect takes its options from, by id or key; null when `value` is empty.
+// 400 when the bank doesn't exist or the type has no options.
+const findOptionBank = async (type, value) => {
+  const ref = value?._id ?? value;
+  if (ref === undefined || ref === null || ref === '') return null;
+  if (!Attribute.OPTION_TYPES.includes(type)) {
+    throw validationError(
+      'فقط ویژگی‌های انتخابی و چندانتخابی می‌توانند گزینه‌ها را از بانک اطلاعات بگیرند.',
+      'Only select and multiselect attributes can take options from an info bank.',
+    );
+  }
+  const text = String(ref).trim();
+  const bank = mongoose.Types.ObjectId.isValid(text)
+    ? await InfoBank.findById(text).select('key title').lean()
+    : await InfoBank.findOne({ key: text }).select('key title').lean();
+  if (!bank) {
+    throw validationError(`بانک اطلاعات «${text}» یافت نشد.`, `Info bank "${text}" not found.`);
+  }
+  return bank;
+};
+
+const BANK_POPULATE = { path: 'bank', select: 'key title' };
+
 // The fields of an attribute definition from a request body, with defaults
 const attributeFields = (body) => ({
   key: String(body.key ?? '').trim(),
@@ -67,7 +92,7 @@ const addHeaders = (category, headers) => {
 
 // GET all attributes
 router.get('/', async (req, res) => {
-  const attributes = await Attribute.find().sort({ createdAt: -1 });
+  const attributes = await Attribute.find().sort({ createdAt: -1 }).populate(BANK_POPULATE);
 
   res.json(attributes);
 });
@@ -112,7 +137,9 @@ router.post('/', async (req, res) => {
   }
   if (!Attribute.TYPES.includes(fields.type)) throw typeError(fields.type);
 
-  const options = cleanOptions(fields.type, req.body.options);
+  // A bank's options are its items; it may have none yet
+  const bank = await findOptionBank(fields.type, req.body.bank);
+  const options = bank ? await bankOptions(bank._id) : cleanOptions(fields.type, req.body.options);
   if (!options) throw optionsError(fields.label);
 
   if (await Attribute.exists({ key: fields.key })) {
@@ -122,14 +149,16 @@ router.post('/', async (req, res) => {
     });
   }
 
-  const attribute = await Attribute.create({ ...fields, options });
+  const attribute = await Attribute.create({ ...fields, options, bank: bank?._id ?? null });
 
-  res.status(201).json(attribute);
+  res.status(201).json(await attribute.populate(BANK_POPULATE));
 });
 
 // POST batch create attributes (the attributes Excel)
-// Body: { attributes: [{ key, code, label, header, type, options, unit, placeholder, showToBuyer, isActive,
+// Body: { attributes: [{ key, code, label, header, type, options, bank, unit, placeholder, showToBuyer, isActive,
 //                        categories: [{ category, required, filterable, isMain, order }] }] }
+// - `bank` is the key (or id) of the بانک اطلاعات a select / multiselect takes its options from;
+//   `options` is then ignored.
 // - A key repeated in the batch is one attribute: the first row defines it, later rows only add categories.
 // - An attribute whose key already exists is not re-created or changed; it is only linked to its categories.
 // - Linking an attribute a category already has replaces its settings there.
@@ -147,7 +176,7 @@ router.post('/batch', async (req, res) => {
     const fields = attributeFields(item ?? {});
     const links = Array.isArray(item?.categories) ? item.categories : [];
     if (!byKey.has(fields.key)) {
-      byKey.set(fields.key, { index, fields, options: item?.options, links: [...links] });
+      byKey.set(fields.key, { index, fields, options: item?.options, bank: item?.bank, links: [...links] });
     } else {
       byKey.get(fields.key).links.push(...links);
     }
@@ -175,12 +204,19 @@ router.post('/batch', async (req, res) => {
       errors.push(`ردیف ${row}: نوع «${fields.type}» نامعتبر است.`);
       continue;
     }
-    const options = cleanOptions(fields.type, item.options);
-    if (!options) {
-      errors.push(`ردیف ${row}: ویژگی «${fields.label}» حداقل یک گزینه لازم دارد.`);
+    let bank;
+    try {
+      bank = await findOptionBank(fields.type, item.bank);
+    } catch (error) {
+      errors.push(`ردیف ${row}: ${error.message.fa}`);
       continue;
     }
-    newDocuments.push({ _id: new mongoose.Types.ObjectId(), ...fields, options });
+    const options = bank ? await bankOptions(bank._id) : cleanOptions(fields.type, item.options);
+    if (!options) {
+      errors.push(`ردیف ${row}: ویژگی «${fields.label}» حداقل یک گزینه یا بانک اطلاعات لازم دارد.`);
+      continue;
+    }
+    newDocuments.push({ _id: new mongoose.Types.ObjectId(), ...fields, options, bank: bank?._id ?? null });
   }
 
   // Every attribute — new or existing — by key, for its id, type and header
@@ -273,7 +309,7 @@ router.put('/:id', async (req, res) => {
     });
   }
 
-  const { key, code, header, label, type, options, unit, placeholder, showToBuyer, isActive } = req.body;
+  const { key, code, header, label, type, options, bank, unit, placeholder, showToBuyer, isActive } = req.body;
 
   if (key !== undefined && key !== attribute.key) {
     const existingAttribute = await Attribute.findOne({ key, _id: { $ne: attribute._id } });
@@ -298,7 +334,18 @@ router.put('/:id', async (req, res) => {
   if (showToBuyer !== undefined) attribute.showToBuyer = showToBuyer !== false;
   if (isActive !== undefined) attribute.isActive = isActive !== false;
 
-  if (options !== undefined || typeChanged) {
+  // A type without options can't keep a bank
+  if (bank !== undefined || typeChanged) {
+    const linked = await findOptionBank(
+      attribute.type,
+      bank !== undefined ? bank : Attribute.OPTION_TYPES.includes(attribute.type) ? attribute.bank : null,
+    );
+    attribute.bank = linked?._id ?? null;
+  }
+
+  if (attribute.bank) {
+    attribute.options = await bankOptions(attribute.bank);
+  } else if (options !== undefined || typeChanged || bank !== undefined) {
     const cleaned = cleanOptions(attribute.type, options !== undefined ? options : attribute.options);
     if (!cleaned) throw optionsError(attribute.label);
     attribute.options = cleaned;
@@ -315,7 +362,7 @@ router.put('/:id', async (req, res) => {
     );
   }
 
-  res.json(attribute);
+  res.json(await attribute.populate(BANK_POPULATE));
 });
 
 // POST add attributes to a category, after the ones it has

@@ -44,7 +44,12 @@ const attributeSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
-    // Shown after a number value, e.g. وات، گرم، اینچ. Sellers enter only the number
+    bank: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'InfoBank',
+      default: null,
+      index: true,
+    },
     unit: {
       type: String,
       trim: true,

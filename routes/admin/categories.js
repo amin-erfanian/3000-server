@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const router = express.Router();
 const Category = require('../../models/category');
 const Product = require('../../models/product');
+const PublicId = require('../../models/public-id');
 const CustomError = require('../../classes/custom-error');
 const {
   ATTRIBUTES_POPULATE,
@@ -11,25 +12,19 @@ const {
   normalizeHeaders,
   assertFinalCategory,
 } = require('../../utilities/category-attributes');
+const {
+  cleanPublicIdList,
+  unknownPublicIds,
+  resolvePublicIdList,
+  setCategoryPublicIds,
+  addCategoryPublicIds,
+} = require('../../utilities/public-ids');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
 
 router.use(authMiddleware);
 router.use(roleMiddleware(['admin']));
-
-const validatePublicIds = (publicIds) => {
-  const isValid =
-    Array.isArray(publicIds) &&
-    publicIds.every((publicId) => publicId?.id && publicId.description?.trim());
-
-  if (!isValid) {
-    throw new CustomError(400, 'VALIDATION_ERROR', {
-      fa: 'شناسه و توضیحات هر شناسه عمومی الزامی است.',
-      en: 'Each public id requires an id and a description.',
-    });
-  }
-};
 
 const validateTypeAndOrder = (type, order) => {
   if (type !== undefined && !Category.TYPES.includes(type)) {
@@ -89,6 +84,7 @@ const markAsParent = (parentIds) =>
   );
 
 // POST create new category
+// `publicIds`: the IDs (strings) of registered public IDs the category may use
 router.post('/', async (req, res) => {
   const {
     titleFa,
@@ -111,7 +107,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  if (publicIds !== undefined) validatePublicIds(publicIds);
+  const linkedPublicIds = publicIds !== undefined ? await resolvePublicIdList(publicIds) : [];
   validateTypeAndOrder(type, order);
 
   // Check if slug already exists
@@ -146,11 +142,11 @@ router.post('/', async (req, res) => {
     returnReasonAlert: returnReasonAlert || '',
     isActive: isActive !== undefined ? isActive : true,
     commission: commission !== undefined ? commission : 0,
-    publicIds: publicIds || [],
   });
 
   await category.save();
   if (parent) await markAsParent([parent]);
+  await setCategoryPublicIds(category._id, linkedPublicIds);
 
   const populatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')
@@ -167,6 +163,7 @@ const BATCH_MAX_REPORTED_ERRORS = 15;
 
 // POST batch create categories (all or nothing)
 // Body: { categories: [{ row, titleFa, titleEn, slug, parent, type, order, commission, publicIds }] }
+// - `publicIds` lists the IDs (strings) of registered public IDs the category may use.
 // - `parent` is the parent's slug: an existing category or another row of the batch; empty for a root.
 // - Rows whose slug already exists are skipped, never updated; they can still be used as parents.
 router.post('/batch', async (req, res) => {
@@ -269,24 +266,17 @@ router.post('/batch', async (req, res) => {
       addError(item, index, 'کمیسیون باید عددی بین ۰ تا ۱۰۰ باشد.', 'Commission must be a number from 0 to 100.');
     }
 
-    const publicIds = item.publicIds ?? [];
-    const publicIdsValid =
-      Array.isArray(publicIds) &&
-      publicIds.every(
-        (publicId) => /^\d+$/.test(String(publicId?.id ?? '')) && String(publicId?.description ?? '').trim(),
-      );
-    if (!publicIdsValid) {
-      addError(
-        item,
-        index,
-        'هر شناسه عمومی باید یک عدد و توضیحات داشته باشد.',
-        'Each public id needs a numeric id and a description.',
-      );
+    let publicIds = [];
+    try {
+      publicIds = cleanPublicIdList(item.publicIds ?? []);
+    } catch (error) {
+      addError(item, index, error.message.fa, error.message.en);
     }
 
     const newItem = {
       index,
       source: item,
+      publicIds,
       doc: {
         _id: new mongoose.Types.ObjectId(),
         titleFa: item.titleFa,
@@ -296,12 +286,6 @@ router.post('/batch', async (req, res) => {
         type,
         order: Number.isInteger(order) ? order : 0,
         commission: Number.isFinite(commission) ? commission : 0,
-        publicIds: publicIdsValid
-          ? publicIds.map((publicId) => ({
-              id: String(publicId.id),
-              description: String(publicId.description).trim(),
-            }))
-          : [],
       },
     };
     newItems.push(newItem);
@@ -346,6 +330,20 @@ router.post('/batch', async (req, res) => {
         newItem.index,
         `دسته‌بندی والد با اسلاگ «${parentSlug}» یافت نشد.`,
         `Parent category with slug "${parentSlug}" not found.`,
+      );
+    }
+  }
+
+  // Public IDs must be registered before categories can use them
+  const unknown = new Set(await unknownPublicIds([...new Set(newItems.flatMap((newItem) => newItem.publicIds))]));
+  for (const newItem of newItems) {
+    const missing = newItem.publicIds.filter((id) => unknown.has(id));
+    if (missing.length) {
+      addError(
+        newItem.source,
+        newItem.index,
+        `شناسه‌های عمومی ثبت‌نشده: ${missing.join('، ')}`,
+        `Unregistered public IDs: ${missing.join(', ')}`,
       );
     }
   }
@@ -411,11 +409,13 @@ router.post('/batch', async (req, res) => {
   if (existingFinalParents.size > 0) {
     await markAsParent([...existingFinalParents.values()].map(({ parent }) => parent._id));
   }
+  await addCategoryPublicIds(newItems.map((newItem) => [newItem.doc._id, newItem.publicIds]));
 
   res.status(201).json({ count: documents.length, skipped });
 });
 
 // PUT update category
+// `publicIds`, when sent, replaces the category's public IDs (a list of ID strings)
 router.put('/:id', async (req, res) => {
   const {
     titleFa,
@@ -433,7 +433,7 @@ router.put('/:id', async (req, res) => {
     publicIds,
   } = req.body;
 
-  if (publicIds !== undefined) validatePublicIds(publicIds);
+  const linkedPublicIds = publicIds !== undefined ? await resolvePublicIdList(publicIds) : undefined;
   validateTypeAndOrder(type, order);
   const cleanAttributes = attributes !== undefined ? await normalizeCategoryAttributes(attributes) : undefined;
   const cleanHeaders = headers !== undefined ? normalizeHeaders(headers) : undefined;
@@ -520,10 +520,10 @@ router.put('/:id', async (req, res) => {
   }
   if (cleanHeaders !== undefined) category.headers = cleanHeaders;
   if (commission !== undefined) category.commission = commission;
-  if (publicIds !== undefined) category.publicIds = publicIds;
 
   await category.save();
   if (parentChanged) await markAsParent([parent]);
+  if (linkedPublicIds !== undefined) await setCategoryPublicIds(category._id, linkedPublicIds);
 
   const updatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')
@@ -563,6 +563,7 @@ router.delete('/:id', async (req, res) => {
   // }
 
   await category.deleteOne();
+  await PublicId.updateMany({ categories: category._id }, { $pull: { categories: category._id } });
 
   res.json({
     message: {

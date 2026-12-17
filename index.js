@@ -16,6 +16,8 @@ const app = express();
 
 // Middleware
 app.use(cors());
+// The official public ID file has tens of thousands of rows; parsed here before the default 100kb limit applies
+app.use('/admin/public-ids/batch', bodyParser.json({ limit: '20mb' }));
 app.use(bodyParser.json());
 app.use(cookieParser());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -92,6 +94,7 @@ const adminStorageRoutes = require('./routes/admin/storage');
 const adminOrderRoutes = require('./routes/admin/orders');
 const adminBrandRoutes = require('./routes/admin/brands');
 const adminInfoBankRoutes = require('./routes/admin/info-banks');
+const adminPublicIdRoutes = require('./routes/admin/public-ids');
 
 app.use('/admin/products', adminProductRoutes);
 app.use('/admin/variants', adminVariantRoutes);
@@ -103,6 +106,7 @@ app.use('/admin/storage', adminStorageRoutes);
 app.use('/admin/orders', adminOrderRoutes);
 app.use('/admin/brands', adminBrandRoutes);
 app.use('/admin/info-banks', adminInfoBankRoutes);
+app.use('/admin/public-ids', adminPublicIdRoutes);
 
 app.use(errorHandlerMiddleware);
 

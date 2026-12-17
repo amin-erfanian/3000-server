@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Category = require('../models/category');
+const PublicId = require('../models/public-id');
 const CustomError = require('../classes/custom-error');
 const { ATTRIBUTES_POPULATE, withSortedAttributes } = require('../utilities/category-attributes');
 
@@ -87,6 +89,24 @@ router.get('/slug/:slug', async (req, res) => {
   }
 
   res.json(withSortedAttributes(category));
+});
+
+// GET the active public IDs (شناسه عمومی) a product of the category may use, by ID
+// ?type=domestic | imported: only those of the product's origin
+router.get('/:id/public-ids', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    throw new CustomError(404, 'NOT_FOUND', {
+      fa: 'دسته‌بندی یافت نشد.',
+      en: 'Category not found.',
+    });
+  }
+
+  const filters = { categories: req.params.id, isActive: true };
+  if (PublicId.TYPES.includes(req.query.type)) filters.type = req.query.type;
+
+  const publicIds = await PublicId.find(filters).select('id description vat taxable type').sort({ id: 1 }).lean();
+
+  res.json(publicIds.map(({ _id, ...publicId }) => publicId));
 });
 
 // GET category breadcrumb

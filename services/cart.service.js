@@ -6,6 +6,8 @@ const mongoose = require('mongoose');
 const CartItem = require('../models/cart-item');
 const Variant = require('../models/variant');
 const Seller = require('../models/seller');
+const Product = require('../models/product');
+const PublicId = require('../models/public-id');
 const CustomError = require('../classes/custom-error');
 const { productImageUrl } = require('./image/productImages');
 
@@ -324,10 +326,22 @@ class CartService {
       bySeller.get(sellerId).push(row);
     });
 
+    // Each product's ID, and the tax data of the public ones
+    const products = await Product.find({ _id: { $in: rows.map((row) => row.variant.product._id) } })
+      .select('pid')
+      .lean();
+    const pidByProduct = new Map(products.map((product) => [String(product._id), product.pid || '']));
+    const publicIds = await PublicId.find({ id: { $in: [...new Set(pidByProduct.values())].filter(Boolean) } })
+      .select('id vat taxable')
+      .lean();
+    const publicIdById = new Map(publicIds.map((publicId) => [publicId.id, publicId]));
+
     const orders = [];
     for (const [sellerId, sellerRows] of bySeller) {
       const items = sellerRows.map(({ variant, quantity }) => {
         const { unitPrice, unitOriginalPrice } = getUnitPrices(variant);
+        const pid = pidByProduct.get(String(variant.product._id)) ?? '';
+        const publicId = publicIdById.get(pid);
         return {
           variant: variant._id,
           product: variant.product._id,
@@ -339,6 +353,9 @@ class CartService {
           image: productImageUrl(variant.product.images?.main, 'sm'),
           color: { title: variant.color?.title || '', hexCode: variant.color?.hexCode || '' },
           warranty: variant.warranty?.titleFa || variant.warranty?.titleEn || '',
+          pid,
+          vat: publicId?.vat ?? null,
+          taxable: publicId?.taxable ?? null,
           unitPrice,
           unitOriginalPrice,
           quantity,

@@ -22,6 +22,12 @@ const orderItemSchema = new mongoose.Schema(
       hexCode: { type: String, default: '' },
     },
     warranty: { type: String, default: '' },
+    // Tax data at purchase time, kept like the price so a later change doesn't alter the order.
+    // Stored only; no amount uses it yet. vat and taxable are null when the product's ID is a
+    // private one, which has no PublicId
+    pid: { type: String, default: '' },
+    vat: { type: Number, default: null },
+    taxable: { type: Boolean, default: null },
     // Price of one item (not a currency unit); all amounts are in rials
     unitPrice: { type: Number, required: true, min: 0 },
     // Price before the seller's discount, equal to unitPrice when there is none

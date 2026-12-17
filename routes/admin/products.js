@@ -7,6 +7,7 @@ const roleMiddleware = require('../../middlewares/role');
 const Product = require('../../models/product');
 const Seller = require('../../models/seller');
 const Variant = require('../../models/variant');
+const PublicId = require('../../models/public-id');
 const SellerProduct = require('../../models/seller-product');
 const Review = require('../../models/review');
 const User = require('../../models/user');
@@ -262,6 +263,10 @@ router.get('/:id', async (req, res, next) => {
         logger.error(`[product-image] details failed for product=${result.data._id}: ${error.message}`);
         result.data.imageDetails = [];
       }
+      // The public ID behind `pid`, for its description and type; null for a private ID
+      result.data.publicId = result.data.pid
+        ? await PublicId.findOne({ id: result.data.pid }).select('id description type vat taxable').lean()
+        : null;
     }
     res.json(result);
   } catch (error) {

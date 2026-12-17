@@ -1,6 +1,7 @@
 // The public IDs (شناسه عمومی) a category may use. The link is kept on PublicId.categories;
 // category requests send the category's IDs as a list of ID strings.
 const PublicId = require('../models/public-id');
+const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
 
 // Persian (۰-۹) and Arabic (٠-٩) digits -> latin, spaces removed
@@ -79,7 +80,31 @@ const addCategoryPublicIds = async (idsByCategory) => {
   );
 };
 
+/**
+ * The category whose public IDs a product of `categoryId` uses: the category itself when it has
+ * active public IDs, otherwise the nearest category above it that has. Returns
+ * { _id, titleFa, inherited } (inherited: it is an ancestor), or null when none has any.
+ */
+const findPublicIdSource = async (categoryId) => {
+  const seen = new Set();
+  let current = await Category.findById(categoryId).select('titleFa parent').lean();
+  let inherited = false;
+
+  // `seen` guards against a parent loop in bad data
+  while (current && !seen.has(String(current._id))) {
+    seen.add(String(current._id));
+    if (await PublicId.exists({ categories: current._id, isActive: true })) {
+      return { _id: current._id, titleFa: current.titleFa, inherited };
+    }
+    if (!current.parent) return null;
+    current = await Category.findById(current.parent).select('titleFa parent').lean();
+    inherited = true;
+  }
+  return null;
+};
+
 module.exports = {
+  findPublicIdSource,
   normalizePublicId,
   isPublicIdFormat,
   cleanPublicIdList,

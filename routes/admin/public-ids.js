@@ -3,8 +3,9 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const PublicId = require('../../models/public-id');
 const Category = require('../../models/category');
+const Product = require('../../models/product');
 const CustomError = require('../../classes/custom-error');
-const { normalizePublicId, isPublicIdFormat } = require('../../utilities/public-ids');
+const { normalizePublicId, isPublicIdFormat, findPublicIdSource } = require('../../utilities/public-ids');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
@@ -148,6 +149,22 @@ router.get('/category-links', async (req, res) => {
 });
 
 /**
+ * @route   GET /admin/public-ids/source/:categoryId
+ * @desc    The category whose public IDs sellers get for this category: itself, or the nearest
+ *          one above it with public IDs. { _id, titleFa, inherited, count } or null
+ */
+router.get('/source/:categoryId', async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.categoryId)) {
+    throw validationError('دسته‌بندی نامعتبر است.', 'Invalid category.');
+  }
+  const source = await findPublicIdSource(req.params.categoryId);
+  if (!source) return res.json(null);
+
+  const count = await PublicId.countDocuments({ categories: source._id, isActive: true });
+  res.json({ ...source, count });
+});
+
+/**
  * @route   POST /admin/public-ids
  * @desc    Create a public ID. Body: { id, description, vat, taxable, type, categories, isActive }
  */
@@ -259,10 +276,12 @@ router.post('/batch', async (req, res) => {
 
 /**
  * @route   PUT /admin/public-ids/:id
- * @desc    Update a public ID (by its document _id); `categories`, when sent, replaces its links
+ * @desc    Update a public ID (by its document _id); `categories`, when sent, replaces its links.
+ *          A changed ID is also written into the products that chose the old one.
  */
 router.put('/:id', async (req, res) => {
   const publicId = await findPublicId(req.params.id);
+  const previousId = publicId.id;
   const { id, description, vat, taxable, type, categories, isActive } = req.body;
 
   if (id !== undefined) {
@@ -278,6 +297,7 @@ router.put('/:id', async (req, res) => {
   if (isActive !== undefined) publicId.isActive = isActive !== false;
 
   await publicId.save();
+  if (publicId.id !== previousId) await Product.updateMany({ pid: previousId }, { $set: { pid: publicId.id } });
 
   res.json(await publicId.populate(CATEGORIES_POPULATE));
 });

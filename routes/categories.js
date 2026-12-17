@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
+const { ATTRIBUTES_POPULATE, withSortedAttributes } = require('../utilities/category-attributes');
 
 // GET all categories
 router.get('/', async (req, res) => {
@@ -29,7 +30,7 @@ router.get('/', async (req, res) => {
   const [categories, total] = await Promise.all([
     Category.find(filter)
       .populate('parent', 'titleFa titleEn slug')
-      .populate('attributes')
+      .populate(ATTRIBUTES_POPULATE)
       .sort({ order: 1, createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit)),
@@ -37,7 +38,7 @@ router.get('/', async (req, res) => {
   ]);
 
   res.json({
-    data: categories,
+    data: categories.map(withSortedAttributes),
     pagination: {
       page: parseInt(page),
       limit: parseInt(limit),
@@ -51,16 +52,16 @@ router.get('/', async (req, res) => {
 router.get('/tree', async (req, res) => {
   const categories = await Category.find({ isActive: true })
     .sort({ order: 1, createdAt: 1 })
-    .populate('attributes')
+    .populate(ATTRIBUTES_POPULATE)
     .lean();
-  res.json(categories);
+  res.json(categories.map(withSortedAttributes));
 });
 
 // GET category by ID
 router.get('/:id', async (req, res) => {
   const category = await Category.findById(req.params.id)
     .populate('parent', 'titleFa titleEn slug')
-    .populate('attributes');
+    .populate(ATTRIBUTES_POPULATE);
 
   if (!category) {
     throw new CustomError(404, 'NOT_FOUND', {
@@ -69,14 +70,14 @@ router.get('/:id', async (req, res) => {
     });
   }
 
-  res.json(category);
+  res.json(withSortedAttributes(category));
 });
 
 // GET category by slug
 router.get('/slug/:slug', async (req, res) => {
   const category = await Category.findOne({ slug: req.params.slug })
     .populate('parent', 'titleFa titleEn slug')
-    .populate('attributes');
+    .populate(ATTRIBUTES_POPULATE);
 
   if (!category) {
     throw new CustomError(404, 'NOT_FOUND', {
@@ -85,7 +86,7 @@ router.get('/slug/:slug', async (req, res) => {
     });
   }
 
-  res.json(category);
+  res.json(withSortedAttributes(category));
 });
 
 // GET category breadcrumb
@@ -99,10 +100,8 @@ router.get('/:id/breadcrumb', async (req, res) => {
     });
   }
 
-  const breadcrumb = await Category.populate(await category.getBreadcrumb(), {
-    path: 'attributes',
-  });
-  res.json(breadcrumb);
+  const breadcrumb = await Category.populate(await category.getBreadcrumb(), ATTRIBUTES_POPULATE);
+  res.json(breadcrumb.map(withSortedAttributes));
 });
 
 module.exports = router;

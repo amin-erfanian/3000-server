@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 
+const CONDITIONS = ['new', 'used', 'refurbished'];
+
 const variantSchema = new mongoose.Schema(
   {
     // Relationships
@@ -22,6 +24,19 @@ const variantSchema = new mongoose.Schema(
     warranty: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Warranty',
+    },
+
+    // وضعیت کالا: the state of this seller's item. Labels live in the frontends:
+    // new = نو, used = کارکرده, refurbished = بازسازی‌شده
+    condition: {
+      type: String,
+      enum: CONDITIONS,
+      default: 'new',
+    },
+    // تاریخ انقضا of this seller's stock, for goods that expire; null when it doesn't apply
+    expiry: {
+      type: Date,
+      default: null,
     },
 
     barcode: {
@@ -125,4 +140,8 @@ variantSchema.virtual('inStock').get(function () {
   return this.stock > 0;
 });
 
-module.exports = mongoose.models.Variant || mongoose.model('Variant', variantSchema);
+const Variant = mongoose.models.Variant || mongoose.model('Variant', variantSchema);
+
+Variant.CONDITIONS = CONDITIONS;
+
+module.exports = Variant;

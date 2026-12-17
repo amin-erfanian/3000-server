@@ -63,6 +63,10 @@ const productSchema = new mongoose.Schema(
       type: String,
       enum: ['domestic', 'imported'],
     },
+    // Values for the category's attributes. Built by the server from the category's attribute
+    // definitions (see utilities/product-attributes.js): `key` and `label` come from the Attribute,
+    // `value` is checked against its type: string (text, select), number, string[] (multiselect),
+    // boolean, or Date. A number's unit is on the Attribute, not in the value.
     attributes: {
       type: [
         {
@@ -253,6 +257,10 @@ const productSchema = new mongoose.Schema(
 
 // Text search index
 productSchema.index({ titleFa: 'text', titleEn: 'text', description: 'text' });
+
+// Attribute filters on a category's product list. `attributes.value` is left out: a multiselect
+// value is itself an array, and an index over it fails on some documents.
+productSchema.index({ category: 1, 'attributes.key': 1 });
 
 // Virtual for variants
 productSchema.virtual('variants', {

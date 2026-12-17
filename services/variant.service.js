@@ -5,6 +5,14 @@ const Seller = require('../models/seller');
 const Product = require('../models/product');
 const { generateVariantCode } = require('../utilities/generate-variant-code');
 
+// تاریخ انقضا: empty means it doesn't apply (null); anything else must be a valid date
+const parseExpiry = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new TypeError('expiry must be a valid date');
+  return date;
+};
+
 class VariantService {
   /**
    * Get all variants with filters and pagination
@@ -171,6 +179,12 @@ class VariantService {
       if (!data.stock && data.stock !== 0) throw new Error('stock is required');
       if (!data.orderLimit) throw new Error('orderLimit is required');
 
+      const condition = data.condition || 'new';
+      if (!Variant.CONDITIONS.includes(condition)) {
+        throw new Error(`condition must be one of ${Variant.CONDITIONS.join(', ')}`);
+      }
+      const expiry = parseExpiry(data.expiry);
+
       // Parse and validate numbers
       const priceNum = Number(data.price);
       const stockNum = Number(data.stock);
@@ -234,6 +248,8 @@ class VariantService {
         color: data.color,
         sellerVariantId: data.sellerVariantId || '',
         warranty: data.warranty || undefined,
+        condition,
+        expiry,
         size: data.size || '',
         barcode: data.barcode || '',
         leadTime: data.leadTime || 0,
@@ -284,6 +300,13 @@ class VariantService {
       // Fields that cannot be updated
       const protectedFields = ['_id', 'product', 'seller', 'createdAt', 'variantId', 'code', 'lockVersion'];
       protectedFields.forEach((field) => delete updateData[field]);
+
+      if (updateData.condition !== undefined && !Variant.CONDITIONS.includes(updateData.condition)) {
+        throw new Error(`condition must be one of ${Variant.CONDITIONS.join(', ')}`);
+      }
+      if (updateData.expiry !== undefined) {
+        updateData.expiry = parseExpiry(updateData.expiry);
+      }
 
       // Validate numeric fields if provided
       if (updateData.price !== undefined) {

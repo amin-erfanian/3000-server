@@ -3,16 +3,15 @@ const mongoose = require('mongoose');
 const Product = require('../models/product');
 const Variant = require('../models/variant');
 const Seller = require('../models/seller');
-const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
 const { flattenImages } = require('./image/productImageFiles');
 const { IMAGE_REJECTION_PREFIX, imageRejectionKey } = require('./image/productImages');
 
-const isEmptyAttributeValue = (value) =>
-  value === undefined ||
-  value === null ||
-  (typeof value === 'string' && !value.trim()) ||
-  (Array.isArray(value) && !value.length);
+const { buildProductAttributes, buildAttributeFilters } = require('../utilities/product-attributes');
+const { withSortedAttributes } = require('../utilities/category-attributes');
+
+// Attribute fields the buyer site needs to show a product's specs
+const PUBLIC_ATTRIBUTE_FIELDS = 'key label header type unit showToBuyer isActive';
 
 class ProductService {
   /**
@@ -106,13 +105,26 @@ class ProductService {
    */
   async getProductBySlug(slug) {
     try {
+      // The category comes with its attribute definitions and settings, in display order, so the
+      // product page can show units, the key-specs summary (isMain) and the specs in order
       const product = await Product.findOne({ slug })
-        .populate('category', 'titleFa titleEn slug')
+        .populate({
+          path: 'category',
+          select: 'titleFa titleEn slug attributes headers',
+          populate: { path: 'attributes.attribute', select: PUBLIC_ATTRIBUTE_FIELDS },
+        })
         .populate('brand', 'titleFa titleEn slug logo')
         .lean();
 
       if (!product) {
         throw new Error('محصول یافت نشد');
+      }
+
+      if (product.category) {
+        product.category = withSortedAttributes(product.category);
+        product.category.attributes = product.category.attributes.filter(
+          (link) => link.attribute.isActive && link.attribute.showToBuyer,
+        );
       }
 
       return {
@@ -206,6 +218,7 @@ class ProductService {
         colors,
         fake,
         keyword,
+        attrs,
       } = queryParams;
 
       const pageNum = parseInt(page, 10) || 1;
@@ -224,6 +237,12 @@ class ProductService {
           .lean();
         if (categoryDocs.length > 0) {
           filters.category = { $in: categoryDocs.map((c) => c._id) };
+
+          // Attribute filters (attrs[key]=...), see buildAttributeFilters for the format
+          const attributeConditions = await buildAttributeFilters(filters.category.$in, attrs);
+          if (attributeConditions.length > 0) {
+            filters.$and = attributeConditions;
+          }
         }
       }
 
@@ -322,42 +341,11 @@ class ProductService {
   }
 
   /**
-   * Ensure every required, active attribute of the category has a value in the product attributes
-   */
-  async validateRequiredAttributes(categoryId, attributes = []) {
-    if (!categoryId || !mongoose.Types.ObjectId.isValid(categoryId)) return;
-
-    const category = await Category.findById(categoryId)
-      .select('attributes')
-      .populate({ path: 'attributes', match: { required: true, isActive: true }, select: 'key label' })
-      .lean();
-
-    if (!category) {
-      throw new CustomError(400, 'VALIDATION_ERROR', {
-        fa: 'دسته‌بندی یافت نشد',
-        en: 'Category not found',
-      });
-    }
-
-    const filledKeys = new Set(
-      (attributes || []).filter((attr) => attr && !isEmptyAttributeValue(attr.value)).map((attr) => attr.key),
-    );
-    const missing = category.attributes.filter((attr) => attr && !filledKeys.has(attr.key));
-
-    if (missing.length) {
-      throw new CustomError(400, 'MISSING_REQUIRED_ATTRIBUTES', {
-        fa: `مقدار ویژگی‌های الزامی وارد نشده است: ${missing.map((attr) => attr.label).join('، ')}`,
-        en: `Missing required attributes: ${missing.map((attr) => attr.key).join(', ')}`,
-      });
-    }
-  }
-
-  /**
    * ساخت محصول جدید
    */
   async createProduct(data) {
     try {
-      await this.validateRequiredAttributes(data.category, data.attributes);
+      data.attributes = await buildProductAttributes(data.category, data.attributes);
 
       const product = new Product(data);
       await product.save();
@@ -388,7 +376,8 @@ class ProductService {
         if (!existing) {
           throw new Error('محصول یافت نشد');
         }
-        await this.validateRequiredAttributes(
+        // Returns the checked list to store, with key and label taken from the attribute definitions
+        data.attributes = await buildProductAttributes(
           data.category ?? existing.category,
           data.attributes ?? existing.attributes,
         );

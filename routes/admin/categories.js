@@ -4,6 +4,13 @@ const router = express.Router();
 const Category = require('../../models/category');
 const Product = require('../../models/product');
 const CustomError = require('../../classes/custom-error');
+const {
+  ATTRIBUTES_POPULATE,
+  withSortedAttributes,
+  normalizeCategoryAttributes,
+  normalizeHeaders,
+  assertFinalCategory,
+} = require('../../utilities/category-attributes');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
@@ -48,6 +55,13 @@ const displayCannotHaveChildren = (category) =>
     en: `Category "${category.slug}" is a display category and cannot have children.`,
   });
 
+// Only final categories have attributes, so one that has them can't become a parent
+const finalHasAttributes = (category) =>
+  new CustomError(400, 'PARENT_HAS_ATTRIBUTES', {
+    fa: `دسته‌بندی «${category.titleFa}» ویژگی دارد و فقط دسته‌بندی نهایی ویژگی دارد؛ ابتدا ویژگی‌های آن را حذف کنید.`,
+    en: `Category "${category.slug}" has attributes, which only a final category can have; remove them first.`,
+  });
+
 const finalHasProducts = (category, count) =>
   new CustomError(400, 'PARENT_HAS_PRODUCTS', {
     fa: `دسته‌بندی «${category.titleFa}» ${count} کالا دارد؛ ابتدا کالاها را به دسته‌بندی دیگری منتقل کنید.`,
@@ -63,6 +77,7 @@ const assertCanHaveChildren = async (parentCategory) => {
   if (type === 'final') {
     const productsCount = await Product.countDocuments({ category: parentCategory._id });
     if (productsCount > 0) throw finalHasProducts(parentCategory, productsCount);
+    if (parentCategory.attributes?.length > 0) throw finalHasAttributes(parentCategory);
   }
 };
 
@@ -139,9 +154,9 @@ router.post('/', async (req, res) => {
 
   const populatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')
-    .populate('attributes');
+    .populate(ATTRIBUTES_POPULATE);
 
-  res.status(201).json(populatedCategory);
+  res.status(201).json(withSortedAttributes(populatedCategory));
 });
 
 // Same rule as the admin form's `slug` validator
@@ -196,7 +211,7 @@ router.post('/batch', async (req, res) => {
   const slugs = items.map((item) => item.slug).filter(Boolean);
   const parentSlugs = items.map((item) => item.parent).filter(Boolean);
   const existing = await Category.find({ slug: { $in: [...new Set([...slugs, ...parentSlugs])] } })
-    .select('_id slug titleFa type')
+    .select('_id slug titleFa type attributes')
     .lean();
   const existingIdBySlug = new Map(existing.map((category) => [category.slug, category._id]));
   const existingBySlug = new Map(existing.map((category) => [category.slug, category]));
@@ -319,7 +334,10 @@ router.post('/batch', async (req, res) => {
       const parent = existingBySlug.get(parentSlug);
       newItem.doc.parent = parent._id;
       if (typeOf(parent) === 'display') displayParentError(newItem, parent);
-      else if (typeOf(parent) === 'final' && !existingFinalParents.has(String(parent._id))) {
+      else if (typeOf(parent) === 'final' && parent.attributes?.length > 0) {
+        const error = finalHasAttributes(parent);
+        addError(newItem.source, newItem.index, error.message.fa, error.message.en);
+      } else if (typeOf(parent) === 'final' && !existingFinalParents.has(String(parent._id))) {
         existingFinalParents.set(String(parent._id), { parent, newItem });
       }
     } else {
@@ -410,12 +428,15 @@ router.put('/:id', async (req, res) => {
     returnReasonAlert,
     isActive,
     attributes,
+    headers,
     commission,
     publicIds,
   } = req.body;
 
   if (publicIds !== undefined) validatePublicIds(publicIds);
   validateTypeAndOrder(type, order);
+  const cleanAttributes = attributes !== undefined ? await normalizeCategoryAttributes(attributes) : undefined;
+  const cleanHeaders = headers !== undefined ? normalizeHeaders(headers) : undefined;
 
   const category = await Category.findById(req.params.id);
 
@@ -458,8 +479,14 @@ router.put('/:id', async (req, res) => {
     await assertCanHaveChildren(parentCategory);
   }
 
-  // A type change must still fit the category's children and products
+  // A type change must still fit the category's children, products and attributes
   if (type !== undefined && type !== typeOf(category)) {
+    if (type !== 'final' && (cleanAttributes ?? category.attributes).length > 0) {
+      throw new CustomError(400, 'HAS_ATTRIBUTES', {
+        fa: 'این دسته‌بندی ویژگی دارد و فقط دسته‌بندی نهایی ویژگی دارد؛ ابتدا ویژگی‌ها را حذف کنید.',
+        en: 'This category has attributes, which only a final category can have; remove them first.',
+      });
+    }
     if (['final', 'display'].includes(type) && (await Category.exists({ parent: category._id }))) {
       throw new CustomError(400, 'HAS_CHILDREN', {
         fa: 'این دسته‌بندی زیرمجموعه دارد و نمی‌تواند نهایی یا نمایشی باشد.',
@@ -487,7 +514,11 @@ router.put('/:id', async (req, res) => {
   if (image !== undefined) category.image = image;
   if (returnReasonAlert !== undefined) category.returnReasonAlert = returnReasonAlert;
   if (isActive !== undefined) category.isActive = isActive;
-  if (attributes !== undefined) category.attributes = attributes;
+  if (cleanAttributes !== undefined) {
+    if (cleanAttributes.length > 0) assertFinalCategory(category);
+    category.attributes = cleanAttributes;
+  }
+  if (cleanHeaders !== undefined) category.headers = cleanHeaders;
   if (commission !== undefined) category.commission = commission;
   if (publicIds !== undefined) category.publicIds = publicIds;
 
@@ -496,9 +527,9 @@ router.put('/:id', async (req, res) => {
 
   const updatedCategory = await Category.findById(category._id)
     .populate('parent', 'titleFa titleEn slug')
-    .populate('attributes');
+    .populate(ATTRIBUTES_POPULATE);
 
-  res.json(updatedCategory);
+  res.json(withSortedAttributes(updatedCategory));
 });
 
 // DELETE category
@@ -541,25 +572,12 @@ router.delete('/:id', async (req, res) => {
   });
 });
 
-// PUT replace attributes array
+// PUT replace the attribute list, and optionally the header order
+// Body: { attributes: [{ attribute, required, filterable, isMain, order }], headers?: [String] }
 router.put('/:id/attributes', async (req, res) => {
-  const { attributes } = req.body;
+  const { attributes, headers } = req.body;
 
-  if (!Array.isArray(attributes)) {
-    throw new CustomError(400, 'VALIDATION_ERROR', {
-      fa: 'attributes باید یک آرایه باشد.',
-      en: 'attributes must be an array.',
-    });
-  }
-
-  const category = await Category.findByIdAndUpdate(
-    req.params.id,
-    { attributes },
-    { new: true, runValidators: true },
-  )
-    .populate('parent', 'titleFa titleEn slug')
-    .populate('attributes');
-
+  const category = await Category.findById(req.params.id);
   if (!category) {
     throw new CustomError(404, 'NOT_FOUND', {
       fa: 'دسته‌بندی یافت نشد.',
@@ -567,7 +585,18 @@ router.put('/:id/attributes', async (req, res) => {
     });
   }
 
-  res.json(category);
+  const cleanAttributes = await normalizeCategoryAttributes(attributes);
+  if (cleanAttributes.length > 0) assertFinalCategory(category);
+
+  category.attributes = cleanAttributes;
+  if (headers !== undefined) category.headers = normalizeHeaders(headers);
+  await category.save();
+
+  const updatedCategory = await Category.findById(category._id)
+    .populate('parent', 'titleFa titleEn slug')
+    .populate(ATTRIBUTES_POPULATE);
+
+  res.json(withSortedAttributes(updatedCategory));
 });
 
 module.exports = router;

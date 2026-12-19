@@ -3,6 +3,7 @@
 const mongoose = require('mongoose');
 const Attribute = require('../models/attribute');
 const CustomError = require('../classes/custom-error');
+const { fillBankOptions } = require('./info-banks');
 
 // Populate option for the attribute definitions behind a category's links, with the
 // بانک اطلاعات an attribute takes its options from
@@ -40,6 +41,13 @@ const withSortedAttributes = (category) => {
   const result = plain(category);
   const links = (result.attributes ?? []).filter((link) => link?.attribute && typeof link.attribute === 'object');
   result.attributes = sortAttributeLinks(links, result.headers ?? []);
+  return result;
+};
+
+/** withSortedAttributes, with the options of bank-linked attributes filled from their banks */
+const withAttributeOptions = async (category) => {
+  const result = withSortedAttributes(category);
+  if (result) await fillBankOptions(result.attributes.map((link) => link.attribute));
   return result;
 };
 
@@ -121,6 +129,7 @@ module.exports = {
   ATTRIBUTES_POPULATE,
   sortAttributeLinks,
   withSortedAttributes,
+  withAttributeOptions,
   normalizeCategoryAttributes,
   normalizeHeaders,
   assertFinalCategory,

@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const Category = require('../models/category');
 const PublicId = require('../models/public-id');
 const CustomError = require('../classes/custom-error');
-const { ATTRIBUTES_POPULATE, withSortedAttributes } = require('../utilities/category-attributes');
+const { ATTRIBUTES_POPULATE, withSortedAttributes, withAttributeOptions } = require('../utilities/category-attributes');
 const { findPublicIdSource } = require('../utilities/public-ids');
 
 // GET all categories
@@ -83,7 +83,7 @@ router.get('/:id', async (req, res) => {
     });
   }
 
-  res.json(withSortedAttributes(category));
+  res.json(await withAttributeOptions(category));
 });
 
 // GET category by slug
@@ -99,7 +99,7 @@ router.get('/slug/:slug', async (req, res) => {
     });
   }
 
-  res.json(withSortedAttributes(category));
+  res.json(await withAttributeOptions(category));
 });
 
 // GET the active public IDs (شناسه عمومی) a product of the category may use, by ID.
@@ -138,7 +138,7 @@ router.get('/:id/attributes', async (req, res) => {
     });
   }
 
-  res.json(withSortedAttributes(category).attributes);
+  res.json((await withAttributeOptions(category)).attributes);
 });
 
 // GET category breadcrumb
@@ -153,7 +153,7 @@ router.get('/:id/breadcrumb', async (req, res) => {
   }
 
   const breadcrumb = await Category.populate(await category.getBreadcrumb(), ATTRIBUTES_POPULATE);
-  res.json(breadcrumb.map(withSortedAttributes));
+  res.json(await Promise.all(breadcrumb.map(withAttributeOptions)));
 });
 
 module.exports = router;

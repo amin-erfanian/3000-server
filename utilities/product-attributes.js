@@ -5,6 +5,7 @@ const Attribute = require('../models/attribute');
 const Category = require('../models/category');
 const CustomError = require('../classes/custom-error');
 const { ATTRIBUTES_POPULATE, sortAttributeLinks } = require('./category-attributes');
+const { fillBankOptions } = require('./info-banks');
 
 const toEnglishDigits = (value) =>
   String(value)
@@ -72,13 +73,14 @@ const parseValue = (attribute, raw) => {
 };
 
 /**
- * The category's active attribute links, populated and in display order.
- * Links to deleted or inactive attributes are left out.
+ * The category's active attribute links, populated and in display order, with the options of
+ * bank-linked attributes filled from their banks. Links to deleted or inactive attributes are left out.
  */
 const getActiveAttributeLinks = async (categoryId) => {
   const category = await Category.findById(categoryId).select('attributes headers').populate(ATTRIBUTES_POPULATE).lean();
   if (!category) return null;
   const links = category.attributes.filter((link) => link.attribute && link.attribute.isActive);
+  await fillBankOptions(links.map((link) => link.attribute));
   return sortAttributeLinks(links, category.headers);
 };
 

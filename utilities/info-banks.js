@@ -1,22 +1,34 @@
-// بانک اطلاعات: keeps the options of attributes linked to a bank equal to the titles of the
-// bank's active items, and the item values the admin sends in the shape of the bank's fields.
+// بانک اطلاعات: gives the attributes linked to a bank the titles of the bank's active items as their
+// options, and keeps the item values the admin sends in the shape of the bank's fields.
 const Attribute = require('../models/attribute');
 const InfoBankItem = require('../models/info-bank-item');
 const Product = require('../models/product');
 
 const collator = new Intl.Collator('fa', { numeric: true, sensitivity: 'base' });
 
-/** Titles of the bank's active items, sorted, as attribute options */
-const bankOptions = async (bankId) => {
-  const items = await InfoBankItem.find({ bank: bankId, isActive: true }).select('title').lean();
-  return items.map((item) => item.title).sort(collator.compare);
-};
+const bankIdOf = (attribute) => attribute?.bank?._id ?? attribute?.bank;
 
-/** Sets the options of every attribute linked to these banks from the banks' items */
-const syncBankOptions = async (...bankIds) => {
-  for (const bankId of new Set(bankIds.filter(Boolean).map(String))) {
-    await Attribute.updateMany({ bank: bankId }, { $set: { options: await bankOptions(bankId) } });
-  }
+/**
+ * Sets the options of the select / multiselect attributes linked to a bank to the titles of the
+ * bank's active items, sorted, in place; attributes without a bank keep their own options.
+ * Takes plain attribute objects (`bank` populated or an id) and returns them.
+ * A bank-linked attribute stores no options of its own: they are read from the bank on every request.
+ */
+const fillBankOptions = async (attributes = []) => {
+  const linked = attributes.filter(
+    (attribute) => attribute && Attribute.OPTION_TYPES.includes(attribute.type) && bankIdOf(attribute),
+  );
+  if (!linked.length) return attributes;
+
+  const bankIds = [...new Set(linked.map((attribute) => String(bankIdOf(attribute))))];
+  const items = await InfoBankItem.find({ bank: { $in: bankIds }, isActive: true }).select('bank title').lean();
+
+  const titlesByBank = new Map(bankIds.map((id) => [id, []]));
+  for (const item of items) titlesByBank.get(String(item.bank)).push(item.title);
+  for (const titles of titlesByBank.values()) titles.sort(collator.compare);
+
+  for (const attribute of linked) attribute.options = titlesByBank.get(String(bankIdOf(attribute)));
+  return attributes;
 };
 
 /**
@@ -61,8 +73,7 @@ const cleanItemData = (fields, data) =>
   Object.fromEntries(fields.map((field) => [field.key, cleanFieldValue(field, data?.[field.key])]));
 
 module.exports = {
-  bankOptions,
-  syncBankOptions,
+  fillBankOptions,
   renameOptionInProducts,
   cleanItemData,
 };

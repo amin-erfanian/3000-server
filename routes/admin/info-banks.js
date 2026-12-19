@@ -5,7 +5,7 @@ const InfoBank = require('../../models/info-bank');
 const InfoBankItem = require('../../models/info-bank-item');
 const Attribute = require('../../models/attribute');
 const CustomError = require('../../classes/custom-error');
-const { syncBankOptions, renameOptionInProducts, cleanItemData } = require('../../utilities/info-banks');
+const { renameOptionInProducts, cleanItemData } = require('../../utilities/info-banks');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
@@ -293,8 +293,6 @@ router.post('/:id/items', async (req, res) => {
     order,
   });
 
-  await syncBankOptions(bank._id);
-
   res.status(201).json(item);
 });
 
@@ -324,7 +322,6 @@ router.put('/:id/items/:itemId', async (req, res) => {
   await item.save();
 
   await renameOptionInProducts(bank._id, previousTitle, item.title);
-  await syncBankOptions(bank._id);
 
   res.json(item);
 });
@@ -338,7 +335,6 @@ router.delete('/:id/items/:itemId', async (req, res) => {
   const item = await findItem(bank, req.params.itemId);
 
   await item.deleteOne();
-  await syncBankOptions(bank._id);
 
   res.json({ deleted: true });
 });

@@ -7,11 +7,11 @@ const InfoBank = require('../../models/info-bank');
 const CustomError = require('../../classes/custom-error');
 const {
   ATTRIBUTES_POPULATE,
-  withSortedAttributes,
+  withAttributeOptions,
   normalizeCategoryAttributes,
   assertFinalCategory,
 } = require('../../utilities/category-attributes');
-const { bankOptions } = require('../../utilities/info-banks');
+const { fillBankOptions } = require('../../utilities/info-banks');
 
 const authMiddleware = require('../../middlewares/authorization');
 const roleMiddleware = require('../../middlewares/role');
@@ -65,6 +65,12 @@ const findOptionBank = async (type, value) => {
 
 const BANK_POPULATE = { path: 'bank', select: 'key title' };
 
+// An attribute document as a response: its bank populated and, when it has one, the bank's options
+const attributeResponse = async (attribute) => {
+  const [result] = await fillBankOptions([(await attribute.populate(BANK_POPULATE)).toObject()]);
+  return result;
+};
+
 // The fields of an attribute definition from a request body, with defaults
 const attributeFields = (body) => ({
   key: String(body.key ?? '').trim(),
@@ -79,7 +85,7 @@ const attributeFields = (body) => ({
 });
 
 const populatedCategory = async (categoryId) =>
-  withSortedAttributes(
+  withAttributeOptions(
     await Category.findById(categoryId).populate(ATTRIBUTES_POPULATE).populate('parent', 'titleFa titleEn slug'),
   );
 
@@ -92,9 +98,9 @@ const addHeaders = (category, headers) => {
 
 // GET all attributes
 router.get('/', async (req, res) => {
-  const attributes = await Attribute.find().sort({ createdAt: -1 }).populate(BANK_POPULATE);
+  const attributes = await Attribute.find().sort({ createdAt: -1 }).populate(BANK_POPULATE).lean();
 
-  res.json(attributes);
+  res.json(await fillBankOptions(attributes));
 });
 
 // GET unique headers
@@ -137,9 +143,9 @@ router.post('/', async (req, res) => {
   }
   if (!Attribute.TYPES.includes(fields.type)) throw typeError(fields.type);
 
-  // A bank's options are its items; it may have none yet
+  // A bank-linked attribute keeps no options of its own: they are read from the bank's items
   const bank = await findOptionBank(fields.type, req.body.bank);
-  const options = bank ? await bankOptions(bank._id) : cleanOptions(fields.type, req.body.options);
+  const options = bank ? [] : cleanOptions(fields.type, req.body.options);
   if (!options) throw optionsError(fields.label);
 
   if (await Attribute.exists({ key: fields.key })) {
@@ -151,7 +157,7 @@ router.post('/', async (req, res) => {
 
   const attribute = await Attribute.create({ ...fields, options, bank: bank?._id ?? null });
 
-  res.status(201).json(await attribute.populate(BANK_POPULATE));
+  res.status(201).json(await attributeResponse(attribute));
 });
 
 // POST batch create attributes (the attributes Excel)
@@ -211,7 +217,7 @@ router.post('/batch', async (req, res) => {
       errors.push(`ردیف ${row}: ${error.message.fa}`);
       continue;
     }
-    const options = bank ? await bankOptions(bank._id) : cleanOptions(fields.type, item.options);
+    const options = bank ? [] : cleanOptions(fields.type, item.options);
     if (!options) {
       errors.push(`ردیف ${row}: ویژگی «${fields.label}» حداقل یک گزینه یا بانک اطلاعات لازم دارد.`);
       continue;
@@ -344,7 +350,7 @@ router.put('/:id', async (req, res) => {
   }
 
   if (attribute.bank) {
-    attribute.options = await bankOptions(attribute.bank);
+    attribute.options = [];
   } else if (options !== undefined || typeChanged || bank !== undefined) {
     const cleaned = cleanOptions(attribute.type, options !== undefined ? options : attribute.options);
     if (!cleaned) throw optionsError(attribute.label);
@@ -362,7 +368,7 @@ router.put('/:id', async (req, res) => {
     );
   }
 
-  res.json(await attribute.populate(BANK_POPULATE));
+  res.json(await attributeResponse(attribute));
 });
 
 // POST add attributes to a category, after the ones it has

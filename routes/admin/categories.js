@@ -7,7 +7,7 @@ const PublicId = require('../../models/public-id');
 const CustomError = require('../../classes/custom-error');
 const {
   ATTRIBUTES_POPULATE,
-  withSortedAttributes,
+  withAttributeOptions,
   normalizeCategoryAttributes,
   normalizeHeaders,
   assertFinalCategory,
@@ -152,7 +152,7 @@ router.post('/', async (req, res) => {
     .populate('parent', 'titleFa titleEn slug')
     .populate(ATTRIBUTES_POPULATE);
 
-  res.status(201).json(withSortedAttributes(populatedCategory));
+  res.status(201).json(await withAttributeOptions(populatedCategory));
 });
 
 // Same rule as the admin form's `slug` validator
@@ -529,7 +529,7 @@ router.put('/:id', async (req, res) => {
     .populate('parent', 'titleFa titleEn slug')
     .populate(ATTRIBUTES_POPULATE);
 
-  res.json(withSortedAttributes(updatedCategory));
+  res.json(await withAttributeOptions(updatedCategory));
 });
 
 // DELETE category
@@ -597,7 +597,7 @@ router.put('/:id/attributes', async (req, res) => {
     .populate('parent', 'titleFa titleEn slug')
     .populate(ATTRIBUTES_POPULATE);
 
-  res.json(withSortedAttributes(updatedCategory));
+  res.json(await withAttributeOptions(updatedCategory));
 });
 
 module.exports = router;

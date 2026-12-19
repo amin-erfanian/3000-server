@@ -60,6 +60,16 @@ router.get('/tree', async (req, res) => {
   res.json(categories.map(withSortedAttributes));
 });
 
+// GET all active categories without their attributes, for pickers (flat; client assembles the tree).
+// The chosen category's attributes come from GET /:id/attributes
+router.get('/tree/light', async (req, res) => {
+  const categories = await Category.find({ isActive: true })
+    .sort({ order: 1, createdAt: 1 })
+    .select('-attributes -headers')
+    .lean();
+  res.json(categories);
+});
+
 // GET category by ID
 router.get('/:id', async (req, res) => {
   const category = await Category.findById(req.params.id)
@@ -112,6 +122,23 @@ router.get('/:id/public-ids', async (req, res) => {
   const publicIds = await PublicId.find(filters).select('id description vat taxable type').sort({ id: 1 }).lean();
 
   res.json(publicIds.map(({ _id, ...publicId }) => publicId));
+});
+
+// GET a category's attribute links, attribute definitions populated, in display order:
+// [{ attribute: {...definition}, required, filterable, isMain, order }]
+router.get('/:id/attributes', async (req, res) => {
+  const category = mongoose.Types.ObjectId.isValid(req.params.id)
+    ? await Category.findById(req.params.id).select('attributes headers').populate(ATTRIBUTES_POPULATE).lean()
+    : null;
+
+  if (!category) {
+    throw new CustomError(404, 'NOT_FOUND', {
+      fa: 'دسته‌بندی یافت نشد.',
+      en: 'Category not found.',
+    });
+  }
+
+  res.json(withSortedAttributes(category).attributes);
 });
 
 // GET category breadcrumb

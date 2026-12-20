@@ -18,6 +18,43 @@ const logger = require('../../classes/custom-logger');
 router.use(authMiddleware);
 router.use(roleMiddleware(['admin']));
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Persian (۰-۹) and Arabic (٠-٩) digits -> latin, then digits only
+const digitsOf = (value) =>
+  String(value)
+    .replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
+    .replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
+    .replace(/\D/g, '');
+
+// Seller filters of the product list, matched while the admin types:
+// code by prefix, phone by any part of the number (0912…, 912…, +98912…), title by any part
+// with Arabic ي/ك matching Persian ی/ک. Returns null when a filter can't match any seller.
+const buildSellerQuery = ({ code, phone, title }) => {
+  const query = {};
+
+  if (code) {
+    const digits = digitsOf(code);
+    if (!digits) return null;
+    query.code = { $regex: `^${digits}` };
+  }
+
+  if (phone) {
+    // Stored as 09xxxxxxxxx; drop the country/trunk prefix so every form matches
+    const digits = digitsOf(phone).replace(/^(0098|98|0)/, '');
+    if (!digits) return null;
+    query.phone = { $regex: digits };
+  }
+
+  const name = String(title ?? '').trim();
+  if (name) {
+    const pattern = escapeRegex(name).replace(/[یي]/g, '[یي]').replace(/[کك]/g, '[کك]');
+    query.title = { $regex: pattern, $options: 'i' };
+  }
+
+  return query;
+};
+
 router.get('/', async (req, res, next) => {
   try {
     const {
@@ -60,17 +97,13 @@ router.get('/', async (req, res, next) => {
     const search = typeof keyword === 'string' ? keyword.trim() : '';
     if (search) {
       // Escape regex special chars so the keyword is matched literally
-      const regex = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      const regex = { $regex: escapeRegex(search), $options: 'i' };
       filters.$or = [{ titleFa: regex }, { titleEn: regex }, { description: regex }, { code: regex }];
     }
 
     if (code || title || phone) {
-      const sellerQuery = {};
-      if (code) sellerQuery.code = code;
-      if (title) sellerQuery.title = { $regex: title, $options: 'i' };
-      if (phone) sellerQuery.phone = phone;
-
-      const sellerIds = await Seller.find(sellerQuery).distinct('_id');
+      const sellerQuery = buildSellerQuery({ code, phone, title });
+      const sellerIds = sellerQuery ? await Seller.find(sellerQuery).distinct('_id') : [];
       if (!sellerIds.length)
         return res.json({
           status: 'ok',
@@ -266,6 +299,11 @@ router.get('/:id', async (req, res, next) => {
       // The public ID behind `pid`, for its description and type; null for a private ID
       result.data.publicId = result.data.pid
         ? await PublicId.findOne({ id: result.data.pid }).select('id description type vat taxable').lean()
+        : null;
+      // The seller who created the product; populated here rather than in the shared service so
+      // the seller API doesn't expose another seller's contact details
+      result.data.createdBy = result.data.createdBy
+        ? await Seller.findById(result.data.createdBy).select(Seller.ADMIN_FIELDS).lean()
         : null;
     }
     res.json(result);

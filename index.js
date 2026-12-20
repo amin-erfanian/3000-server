@@ -95,6 +95,7 @@ const adminOrderRoutes = require('./routes/admin/orders');
 const adminBrandRoutes = require('./routes/admin/brands');
 const adminInfoBankRoutes = require('./routes/admin/info-banks');
 const adminPublicIdRoutes = require('./routes/admin/public-ids');
+const adminSellerRoutes = require('./routes/admin/sellers');
 
 app.use('/admin/products', adminProductRoutes);
 app.use('/admin/variants', adminVariantRoutes);
@@ -107,6 +108,7 @@ app.use('/admin/orders', adminOrderRoutes);
 app.use('/admin/brands', adminBrandRoutes);
 app.use('/admin/info-banks', adminInfoBankRoutes);
 app.use('/admin/public-ids', adminPublicIdRoutes);
+app.use('/admin/sellers', adminSellerRoutes);
 
 app.use(errorHandlerMiddleware);
 
